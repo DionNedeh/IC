@@ -3,12 +3,18 @@
 // deck doors -> upper compartment); nothing here is simulated.
 
 import { DEG, lerp, smoothstep, clamp } from './math.js';
-import { BAYS, bayMid, DIM } from './plant.js';
+import { BAYS, bayMid, DIM, BREAK_ORIGIN as BREAK } from './plant.js';
 
 const STEAM = 2400;
 const MELT = 360;
 export const PERIOD = 8; // seconds for one particle to travel the whole path
-const BREAK = { r: 6.4, a: 40 * DEG, y: 6.4 };
+
+// Use the shorter arc when passing the back of the building. Interpolating
+// directly between +163° and -150° would sweep through the front cut.
+function nearAngle(from, to) {
+  const turn = 2 * Math.PI;
+  return to + turn * Math.round((from - to) / turn);
+}
 
 // Deterministic pseudo-random numbers so every run looks the same.
 function rng(seed) {
@@ -31,8 +37,9 @@ export function createFlow() {
     let a = bayMid(bay) + (rand() - 0.5) * 11 * DEG;
     if (bay === 9 && rand() < 0.5) a = -DIM.cutIce + 0.004;
     if (bay === 14 && rand() < 0.5) a = DIM.cutIce - 0.004;
+    const door = bayMid(bay) + side * (0.6 + rand() * 3.4) * DEG;
     steam.push({
-      door: bayMid(bay) + side * (0.6 + rand() * 3.4) * DEG,
+      door, approach: nearAngle(BREAK.a, door),
       a,
       u: rand(), v: rand(), w: rand(),
       off: rand(), spd: 0.85 + rand() * 0.3,
@@ -67,38 +74,38 @@ export function createFlow() {
         // Expanding from the break through the lower compartment to a door.
         const t = s / 0.18, e = t * t * (3 - 2 * t);
         r = lerp(BREAK.r + (p.u - 0.5) * 1.5, 12.3, Math.pow(t, 0.8));
-        a = lerp(BREAK.a + (p.v - 0.5) * 0.5, p.door, Math.pow(e, 0.7));
+        a = lerp(BREAK.a + (p.v - 0.5) * 0.5, p.approach, Math.pow(e, 0.7));
         const lift = Math.sin(t * Math.PI) * (2.5 + p.w * 4.5);
         y = lerp(BREAK.y + (p.w - 0.5) * 1.5, 12.45 + (p.w - 0.5) * 2.2, e) + lift * (1 - e) * 0.6 + wob * 0.25;
-        cr = 1.0; cg = 0.63; cb = 0.32;
-        alpha = smoothstep(0, 0.12, t) * 0.3;
-        size = 2.3;
+        cr = 1.0; cg = 0.38 + 0.16 * t; cb = 0.11 + p.u * 0.14;
+        alpha = smoothstep(0, 0.12, t) * (0.54 - 0.24 * t);
+        size = 0.85 + (1.9 + p.u) * t;
       } else if (s < 0.27) {
         // Through the door, turned upward by the vanes.
         const t = (s - 0.18) / 0.09, e = t * t * (3 - 2 * t);
         r = lerp(12.3, rBed, e);
         a = lerp(p.door, p.a, e);
         y = lerp(12.45 + (p.w - 0.5) * 2.2, 15.0, e * e);
-        cr = lerp(1.0, 0.95, t); cg = lerp(0.63, 0.82, t); cb = lerp(0.32, 0.72, t);
-        alpha = 0.9;
-        size = 0.9;
+        cr = 1.0; cg = lerp(0.54, 0.72, t); cb = lerp(0.11 + p.u * 0.14, 0.35, t);
+        alpha = lerp(0.3, 1.0, t);
+        size = lerp(2.75 + p.u, 1.05, t);
       } else if (s < 0.74) {
         // Rising through the bed, cooling and condensing.
         const t = (s - 0.27) / 0.47;
         r = rBed + wob * 0.05;
         a = p.a + wob2 * 0.002;
         y = lerp(15.0, 30.1, t);
-        cr = lerp(0.95, 0.42, t); cg = lerp(0.82, 0.72, t); cb = lerp(0.72, 1.0, t);
-        alpha = lerp(1.0, 0.3, Math.pow(t, 0.7));
-        size = lerp(0.85, 0.5, t);
+        cr = lerp(1.0, 0.08, t); cg = lerp(0.72, 0.82, t); cb = lerp(0.35, 1.0, t);
+        alpha = lerp(1.0, 0.55, Math.pow(t, 0.7));
+        size = lerp(1.05, 0.64, t);
       } else if (s < 0.83) {
         const t = (s - 0.74) / 0.09;
         r = rBed + (15.2 - rBed) * t * 0.3;
         a = p.a;
         y = lerp(30.1, 34.9, t);
-        cr = 0.45; cg = 0.74; cb = 1.0;
-        alpha = 0.3;
-        size = 0.6;
+        cr = 0.08; cg = 0.82; cb = 1.0;
+        alpha = 0.55;
+        size = 0.64;
       } else {
         // Spilling over the crane wall into the upper compartment.
         const t = (s - 0.83) / 0.17, e = t * t * (3 - 2 * t);
@@ -106,18 +113,19 @@ export function createFlow() {
         r = lerp(r0, 3 + 8 * p.v, e);
         a = p.a + (p.w - 0.5) * 0.3 * e;
         y = 34.9 + Math.sin(t * Math.PI * 0.6) * (2.5 + 4 * p.w);
-        cr = 0.5; cg = 0.76; cb = 1.0;
-        alpha = 0.3 * (1 - e);
-        size = lerp(0.6, 1.4, t);
+        cr = 0.08; cg = 0.82; cb = 1.0;
+        alpha = 0.55 * (1 - e);
+        size = lerp(0.64, 1.6, t);
       }
-      put(r, a, y, cr, cg, cb, alpha * 0.55, size);
+      put(r, a, y, cr, cg, cb, alpha * 0.72, size);
     }
     // Meltwater falling through the bed to the floor drains.
     const meltOn = smoothstep(3.0, 6.0, T);
     for (const p of melt) {
       const cyc = ((T * 0.22 * p.spd + p.off) % 1);
       const y = lerp(p.y0, DIM.yIceFloor + 0.15, cyc * cyc);
-      put(p.r, p.a, y, 0.25, 0.6, 1.0, meltOn * 0.75 * clamp(1 - cyc * 0.3, 0, 1), 0.2);
+      // Negative sizes select the streak shape in the same draw as the steam.
+      put(p.r, p.a, y, 0.06, 0.45, 1.0, meltOn * 0.95 * clamp(1 - cyc * 0.3, 0, 1), -0.28 - 0.36 * cyc);
     }
     return o / 8;
   }
@@ -145,7 +153,7 @@ export function createCooling() {
     const [r, y] = rings[i % 3];
     spray.push({
       r, y,
-      a: (64.5 + rand() * 231) * DEG, // the headers run round the back, clear of the cutaway
+      a: (70 + Math.floor(rand() * 23) * 10) * DEG, // match the nozzle rows
       drift: (rand() - 0.35) * 2.2,
       off: rand(), spd: 0.8 + rand() * 0.5, ph: rand() * 6.283,
     });
@@ -154,7 +162,7 @@ export function createCooling() {
   for (let i = 0; i < AIR; i++) {
     const bay = BAYS[Math.floor(rand() * BAYS.length)];
     air.push({
-      side: rand() < 0.5 ? -1 : 1,
+      side: Math.sign(bayMid(bay)),
       door: bayMid(bay) + (rand() - 0.5) * 7 * DEG,
       bed: bayMid(bay) + (rand() - 0.5) * 11 * DEG,
       u: rand(), v: rand(), w: rand(),
@@ -174,11 +182,12 @@ export function createCooling() {
     // Spray droplets: fall, speeding up, to the top deck or the operating deck.
     for (const p of spray) {
       const t = (T * 0.33 * p.spd + p.off) % 1;
-      const r = Math.max(0.5, p.r - p.drift * t);
-      const floor = r > DIM.rCraneOut ? DIM.yTopDeck + 0.1 : r > DIM.rCraneIn ? DIM.yCraneTop : DIM.yDeck1 + 0.1;
-      const y = lerp(p.y - 0.2, floor, t * t);
-      const a = p.a + Math.sin(T * 0.9 + p.ph) * 0.004;
-      put(r, a, y, 0.5, 0.74, 1.0, 0.42 * smoothstep(0, 0.06, t) * (1 - smoothstep(0.93, 1, t)), 0.3);
+      const r = p.r - p.drift * t;
+      const end = p.r - p.drift;
+      const floor = end > DIM.rCraneOut ? DIM.yTopDeck + 0.1 : end > DIM.rCraneIn ? DIM.yCraneTop : DIM.yDeck1 + 0.1;
+      const y = lerp(p.y - 0.24, floor, 0.2 * t + 0.8 * t * t);
+      const a = p.a + (Math.sin(p.ph) * 1.2 + Math.cos(T * 0.9 + p.ph) * 0.12) * t / r;
+      put(r, a, y, 0.08, 0.56, 1.0, 0.9 * smoothstep(0, 0.06, t) * (1 - smoothstep(0.93, 1, t)), -0.36 - 0.55 * t);
     }
     // Air return: one lap of the building.
     for (const p of air) {
@@ -234,7 +243,7 @@ export function createCooling() {
         y = lerp(DIM.yTopDeck + 0.5, y0, e) + Math.sin(t * Math.PI) * 2.5;
         alpha *= 1 - smoothstep(0.75, 1, t);
       }
-      put(r, a, y, 0.82, 0.9, 1.0, alpha * 0.5, size);
+      put(r, a, y, 0.35, 1.0, 0.74, alpha * 0.95, size);
     }
     return o / 8;
   }

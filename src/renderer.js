@@ -80,6 +80,7 @@ export class Renderer {
     this.mapsState = 'none';
     this.points = null;
     this.pointCount = 0;
+    this.flowTime = 0;
     // Exposed so the two paths can be compared (see __ice.bench in main.js).
     // Left off for software rasterizers: the one measured (SwiftShader) shades
     // hidden fragments either way, so there the extra pass only adds 3-6%.
@@ -255,6 +256,9 @@ export class Renderer {
   setHidden(ids) {
     this.hidden.fill(0);
     for (const id of ids) if (id > 0 && id < this.hidden.length) this.hidden[id] = 1;
+    // Skip entire batches (especially the instanced baskets) when all their
+    // parts are off. Batches containing multiple parts still use the vertex mask.
+    for (const m of this.meshes) m.hidden = [...m.parts].every((id) => this.hidden[id]);
     this.mapsState = 'none';
   }
 
@@ -269,6 +273,7 @@ export class Renderer {
 
   /** Issues the draw call for a part at its current level of detail. */
   _draw(m) {
+    if (m.hidden) return;
     const gl = this.gl;
     const level = m.levels[m.lod];
     if (m.cull) gl.enable(gl.CULL_FACE);
@@ -289,6 +294,8 @@ export class Renderer {
   invalidateShadows() { this.mapsState = 'none'; }
 
   setPoints(data, count) {
+    this.pointCount = count;
+    if (!count) return; // WebGL interprets a zero-length subrange as the whole buffer.
     const gl = this.gl;
     if (!this.points) {
       this.points = { vao: gl.createVertexArray(), buf: gl.createBuffer(), cap: 0 };
@@ -309,7 +316,6 @@ export class Renderer {
     } else {
       gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, count * 8);
     }
-    this.pointCount = count;
   }
 
   // ---- render targets -------------------------------------------------------
@@ -696,6 +702,7 @@ export class Renderer {
     gl.uniform1f(pr.u('uLDR'), ldr);
     gl.uniform1f(pr.u('uExposure'), this.exposure);
     gl.uniform1f(pr.u('uSel'), this.selected > 0 ? this.selected : -1);
+    gl.uniform1f(pr.u('uFlowTime'), this.flowTime);
     gl.uniform1fv(pr.u('uHide[0]'), this.hidden);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.keyTex);
@@ -728,7 +735,7 @@ export class Renderer {
 
     if (this.ghost && this.selected > 0) this._drawGhost(vp);
 
-    // Flow particles (additive).
+    // Premultiplied flow particles remain coloured against bright ice.
     if (this.points && this.pointCount > 0) {
       const pp = this.progs.point;
       gl.useProgram(pp.p);
@@ -736,7 +743,7 @@ export class Renderer {
       gl.uniform1f(pp.u('uPx'), (proj[5] * vh) / 2);
       gl.uniform1f(pp.u('uLDR'), ldr);
       gl.enable(gl.BLEND);
-      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
       gl.bindVertexArray(this.points.vao);
       gl.drawArrays(gl.POINTS, 0, this.pointCount);
