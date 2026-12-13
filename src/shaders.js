@@ -87,6 +87,7 @@ uniform int uType;
 uniform float uLDR;
 uniform float uExposure;
 uniform float uSel; // id of the selected part, or -1
+uniform float uFlowTime;
 
 const float PI = 3.14159265;
 
@@ -207,6 +208,26 @@ void main() {
   float pid = floor(flag * 0.5);
   float coatMul = 1.0;
 
+  if (uType == 5) {
+    // A matte drafting surface. Filter the lines to a pixel and fade them at
+    // grazing angles. No environment reflections or material noise on the floor.
+    float r = length(vW.xz);
+    vec2 coord = vW.xz / 5.0;
+    vec2 width = max(fwidth(coord), vec2(0.0001));
+    vec2 grid = (1.0 - smoothstep(vec2(0.0), width, abs(fract(coord + 0.5) - 0.5)))
+              * (1.0 - smoothstep(vec2(0.12), vec2(0.45), width));
+    float fw = max(fwidth(r), 0.01);
+    float ring = 1.0 - smoothstep(0.0, fw, min(abs(r - 23.7), abs(r - 25.0)));
+    float angle = atan(vW.x, vW.z) * (90.0 / PI);
+    float ticks = (1.0 - smoothstep(0.0, fwidth(angle) + 0.01, abs(fract(angle + 0.5) - 0.5)))
+                * (1.0 - smoothstep(0.15, 0.15 + fw, abs(r - 24.7)));
+    float light = shadowKey(vW, N);
+    vec3 c = uBase * (0.42 + 0.58 * light) + vec3(0.008, 0.017, 0.022) * max(grid.x, grid.y);
+    c += vec3(0.022, 0.075, 0.095) * (ring + ticks) * (1.0 - smoothstep(0.4, 1.4, fw));
+    if (uLDR > 0.5) c = pow(aces(c * uExposure), vec3(1.0 / 2.2));
+    outColor = vec4(c, 1.0 - smoothstep(32.0, 95.0, r));
+    return;
+  }
   if (uType == 1 || uType == 2) {
     // Cast concrete: low-frequency mottling, and formwork joints on the shield building.
     float n1 = noise(vW * 0.45) * 0.55 + noise(vW * 2.1) * 0.3 + noise(vW * 9.0) * 0.15;
@@ -220,7 +241,9 @@ void main() {
       float da = min(fract(fa), 1.0 - fract(fa));
       float fwa = fwidth(fa);
       float vline = (1.0 - smoothstep(0.004 + fwa * 0.5, 0.010 + fwa * 1.5, da)) * step(fwa, 0.4);
-      albedo *= 1.0 - 0.13 * max(line, vline * 0.7) * clamp(1.0 - fwy * 6.0, 0.0, 1.0);
+      vec2 tie = abs(fract(vec2(fa, fy) * 2.0) - 0.5) - 0.33;
+      float holes = (1.0 - smoothstep(0.025, 0.034 + 2.0 * fwy, length(tie))) * (1.0 - smoothstep(0.025, 0.085, max(fwa, fwy)));
+      albedo *= 1.0 - 0.2 * max(line, vline * 0.8) * clamp(1.0 - fwy * 6.0, 0.0, 1.0) - 0.35 * holes;
     }
   } else if (uType == 3) {
     // Ice basket: perforated galvanised sheet over packed flake ice.
@@ -231,15 +254,39 @@ void main() {
     float hole = 1.0 - smoothstep(0.31 - fw, 0.31 + fw, length(cell));
     hole = mix(hole, 0.36, clamp(fw * 1.7, 0.0, 1.0));
     float dr = abs(fract(vObj.y / 1.825 + 0.5) - 0.5) * 1.825;
-    float band = 1.0 - smoothstep(0.045, 0.06, dr);
+    float band = 1.0 - smoothstep(0.035, 0.05 + fwidth(vObj.y), dr);
     hole *= 1.0 - band;
     if (abs(N.y) > 0.9) hole = 1.0;
     float frost = noise(vW * 3.0);
-    vec3 ice = uBase * (0.9 + 0.1 * frost);
-    albedo = mix(vec3(0.55, 0.60, 0.65), ice, hole);
-    metal = mix(0.8, 0.0, hole);
-    rough = mix(0.4, 0.6, hole);
-    emis = uEmis * hole;
+    vec3 ice = uBase * (0.66 + 0.5 * frost);
+    vec3 mesh = mix(vec3(0.20, 0.39, 0.50), vec3(0.065, 0.11, 0.16), band);
+    albedo = mix(mesh, ice, hole) * (0.86 + 0.14 * smoothstep(0.0, 0.32, dr));
+    metal = mix(0.74, 0.0, hole);
+    rough = mix(0.31, 0.6, hole);
+    emis = uEmis * hole * (0.45 + frost);
+    if (uFlowTime > 0.0) {
+      // A soft travelling highlight keeps the direction of the schematic
+      // flow readable even where the basket mesh obscures the particles.
+      float t = uFlowTime - 2.1 - vObj.y * 0.25 + 0.35 * (frost - 0.5);
+      float pulse = smoothstep(-0.35, 0.3, t) * (1.0 - smoothstep(0.3, 1.4, t));
+      emis += vec3(0.12, 0.36, 0.46) * pulse;
+    }
+  } else if (uType == 4 && N.y > 0.7) {
+    // The pool's phase follows the playhead, including a backward scrub.
+    vec2 wave = sin(vW.xz * vec2(3.2, 5.1) + uFlowTime * vec2(2.8, -3.4));
+    wave += cos(vW.zx * 7.3 + wave.yx + uFlowTime * 3.2);
+    N = normalize(N + 0.065 * vec3(wave.x, 0.0, wave.y));
+    emis += vec3(0.012, 0.062, 0.085) * (1.0 + wave.x * 0.35);
+  } else if (uType == 8) {
+    // Rolled courses on storage tanks.
+    float seam = abs(fract(vW.y / 2.05 + 0.5) - 0.5);
+    float fw = fwidth(vW.y / 2.05);
+    albedo *= 1.0 - 0.24 * (1.0 - smoothstep(0.002, 0.007 + fw, seam)) * (1.0 - abs(N.y));
+  } else if (uType == 9 && abs(vObj.z - 0.155) < 0.002) {
+    // Recessed perimeter gasket in the door's own hinge coordinates.
+    vec2 edge = vec2(0.45, 1.34) - abs(vObj.xy - vec2(0.515, 1.43));
+    float groove = abs(min(edge.x, edge.y));
+    albedo *= 0.38 + 0.62 * smoothstep(0.009, 0.016 + fwidth(vObj.y), groove);
   } else if (uType == 6) {
     // Steel shell: dark exterior paint, pale protective coating on the inside face.
     vec3 fromAxis = vW - vec3(0.0, min(vW.y, 35.5), 0.0);
@@ -274,10 +321,6 @@ void main() {
     float joint = max(1.0 - smoothstep(0.004 + fwy * 0.5, 0.010 + fwy * 1.5, dy),
                       (1.0 - smoothstep(0.02 + fwa * 0.5, 0.05 + fwa * 1.5, da)) * step(fwa, 0.4));
     albedo *= 1.0 - 0.2 * joint * clamp(1.0 - fwy * 6.0, 0.0, 1.0);
-  } else if (uType == 5) {
-    float dist = length(vW.xz);
-    alpha = 1.0 - smoothstep(55.0, 135.0, dist);
-    albedo *= 0.94 + 0.12 * noise(vW * 0.6);
   }
 
   if (cut > 0.5) {
@@ -285,7 +328,7 @@ void main() {
     float h = fract((length(vW.xz) + vW.y) / 0.45);
     float fwh = fwidth((length(vW.xz) + vW.y) / 0.45);
     float hatch = (1.0 - smoothstep(0.06, 0.06 + fwh * 1.5, min(h, 1.0 - h))) * clamp(1.0 - fwh * 3.0, 0.0, 1.0);
-    albedo = uCut * (1.0 - 0.10 * hatch);
+    albedo = uCut * (1.0 - 0.26 * hatch);
     rough = 0.85;
     metal = 0.0;
   }
@@ -302,10 +345,11 @@ void main() {
   vec3 R = reflect(-V, N);
   // Where the studio is hidden (inside the building) reflections fall back to a
   // dim neutral "room" instead of black. This stands in for bounced light.
-  vec3 room = vec3(0.085, 0.088, 0.092) * (0.6 + 0.4 * R.y);
+  vec3 room = vec3(0.115, 0.15, 0.19) * (0.85 + 0.4 * R.y);
 
   vec3 col = (diffC + ggx(N, V, L, rough, F0) * PI) * uKeyCol * NoL * sh;
   col += diffC * irradiance(N) * amb;
+  col += diffC * vec3(0.036, 0.063, 0.092) * (1.0 - av);
   col += mix(room, envMap(R, rough), spo) * envBRDF(F0, rough, NoV);
   col += (diffC + F0 * 0.5) * uRimCol * max(dot(N, uRimDir), 0.0) * av * av;
 
@@ -338,9 +382,9 @@ vec3 aces(vec3 x) {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 }
 void main() {
-  vec3 c = mix(vec3(0.034, 0.037, 0.044), vec3(0.010, 0.011, 0.014), smoothstep(0.0, 1.0, vUv.y));
-  vec2 p = (vUv - vec2(0.5, 0.40)) * vec2(uAspect, 1.0);
-  c += vec3(0.040, 0.047, 0.060) * exp(-dot(p, p) * 2.4);
+  vec3 c = vec3(0.004, 0.008, 0.015);
+  vec2 p = (vUv - vec2(0.58, 0.50)) * vec2(uAspect, 1.0);
+  c += vec3(0.023, 0.055, 0.087) * exp(-dot(p, p) * 4.3);
   if (uLDR > 0.5) c = pow(aces(c * uExposure), vec3(1.0 / 2.2));
   outColor = vec4(c, 1.0);
 }`;
@@ -383,23 +427,33 @@ layout(location=2) in float aSize;
 uniform mat4 uVP;
 uniform float uPx;
 out vec4 vCol;
+flat out vec2 vFall;
 void main() {
   gl_Position = uVP * vec4(aPos, 1.0);
-  gl_PointSize = clamp(aSize * uPx / max(gl_Position.w, 0.1), 1.0, 96.0);
+  gl_PointSize = clamp(abs(aSize) * uPx / max(gl_Position.w, 0.1), 1.0, 96.0);
+  vFall = vec2(0.0);
+  if (aSize < 0.0) {
+    // Project the vertical direction at this point, even when looking down.
+    vec2 d = (uVP[1].xy - gl_Position.xy * uVP[1].w / gl_Position.w) * vec2(-1.0, 1.0);
+    vFall = d / max(length(d), 0.2);
+  }
   vCol = aCol;
 }`;
 
 export const POINT_FS = `#version 300 es
 precision highp float;
 in vec4 vCol;
+flat in vec2 vFall;
 out vec4 outColor;
 uniform float uLDR;
 void main() {
-  float d = length(gl_PointCoord - 0.5) * 2.0;
-  float a = exp(-d * d * 3.2) * (1.0 - smoothstep(0.75, 1.0, d));
-  vec3 c = vCol.rgb * vCol.a * a;
-  if (uLDR > 0.5) c *= 0.6;
-  outColor = vec4(c, 1.0);
+  vec2 p = (gl_PointCoord - 0.5) * 2.0;
+  float along = dot(p, vFall);
+  float across = dot(p, vec2(-vFall.y, vFall.x));
+  float d2 = dot(p, p) + across * across * 8.0;
+  float a = vCol.a * exp(-d2 * 2.8) * (1.0 - smoothstep(0.56, 1.0, d2));
+  a *= 1.0 + along * 0.65;
+  outColor = vec4(vCol.rgb * a * mix(1.18, 0.94, uLDR), a * 0.85);
 }`;
 
 

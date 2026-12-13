@@ -4,12 +4,23 @@
 import { Renderer, UserError } from './renderer.js';
 import { createPlant, MATERIALS, PARTS, PART_ID, DIM, BASKET_LOD_PIXELS } from './plant.js';
 import { createFlow, createCooling } from './flow.js';
-import { STOPS, NOTE, ADVISORY, SOURCES, ANCHORS, PART_INFO, LAYERS, STEP_STARTS, STEP_SEEK, SEQUENCE_LENGTH } from './content.js';
+import { STOPS, NOTE, ADVISORY, SOURCES, ANCHORS, PART_INFO, LAYERS, LABEL_PARTS, VIEW_LABELS, STEP_STARTS, STEP_SEEK, SEQUENCE_LENGTH } from './content.js';
 import { DEG, perspective, lookAt, mul, xfPoint4, clamp, smoothstep } from './math.js';
+import { PRESETS, cameraFlight, doorPoseAt, placeLabels } from './tour.js';
 
 const $ = (id) => document.getElementById(id);
 const FOV = 30 * DEG;
-const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(svg.namespaceURI, 'use');
+  use.setAttribute('href', '#i-' + name);
+  svg.appendChild(use);
+  return svg;
+}
 
 // ---- performance budget -----------------------------------------------------
 // The picture only needs full resolution when it is standing still, and no
@@ -90,33 +101,45 @@ async function boot() {
   const view = { w: 1, h: 1, dpr: 1, offX: 0, offY: 0, narrow: false };
   const cam = { az: 0, el: 0, dist: 100, tx: 0, ty: 27, tz: 0 };
   const goal = { ...cam };
-  let stiffness = 12;
+  let flight = null;
+  let elapsed = 0;
+  let preset = 'tour';
   let userMoved = false;
 
   function fitDistance() {
-    const aspect = view.w / view.h;
     const t = Math.tan(FOV / 2);
-    const dv = 34.5 / t / (1 - Math.abs(view.offY));
-    const dh = 25.5 / (t * aspect * (1 - Math.abs(view.offX)));
-    return Math.max(dv, dh) * 1.02;
+    return Math.max(35.5 / (t * view.usableH), 33 / (t * view.usableW));
   }
   function stopView(stop) {
     const v = stop.view;
-    const aspect = view.w / view.h;
-    const dist = v.dist === 'fit' ? fitDistance() : v.dist * clamp(1.15 / aspect, 1, 2.3);
+    const dist = v.dist === 'fit' ? fitDistance() : v.dist * Math.max(1, 0.83 / view.usableW, 0.86 / view.usableH);
     return { az: v.az * DEG, el: v.el * DEG, dist, tx: v.target[0], ty: v.target[1], tz: v.target[2] };
   }
   function flyTo(v, instant = false) {
-    // Take the short way round in azimuth.
-    let az = v.az;
-    while (az - cam.az > Math.PI) az -= Math.PI * 2;
-    while (az - cam.az < -Math.PI) az += Math.PI * 2;
-    Object.assign(goal, v, { az });
-    stiffness = 3.2;
-    if (instant || reducedMotion) Object.assign(cam, goal);
+    flight = cameraFlight(cam, v);
+    elapsed = 0;
+    Object.assign(goal, flight.end);
+    if (instant || motion.matches) {
+      Object.assign(cam, goal);
+      flight = null;
+    }
     userMoved = false;
-    hideTip(); // whatever was under the pointer is about to move
+    hideTip();
     invalidate();
+  }
+  function setPreset(name, instant = false) {
+    preset = name;
+    for (const b of $('views').children) b.setAttribute('aria-pressed', String(b.dataset.view === name));
+    renderLabels(name === 'tour' ? STOPS[stopIndex].callouts : VIEW_LABELS[name]);
+    flyTo(presetView(), instant);
+  }
+  function presetView() {
+    return stopView(preset === 'tour' ? STOPS[stopIndex] : { view: PRESETS[preset] });
+  }
+  function interruptFlight() {
+    if (!flight) return;
+    flight = null;
+    Object.assign(goal, cam);
   }
   function matrices() {
     const ce = Math.cos(cam.el);
@@ -137,9 +160,23 @@ async function boot() {
     view.h = Math.max(1, window.innerHeight);
     const ceiling = Math.sqrt((still ? STILL_PIXELS : REST_PIXELS) / (view.w * view.h));
     view.dpr = Math.min(window.devicePixelRatio || 1, still ? 2 : 1.5, ceiling);
-    view.narrow = view.w < 761;
-    view.offX = view.narrow ? 0 : clamp((410 / view.w) * 0.55, 0, 0.2);
-    view.offY = view.narrow ? 0.3 : 0;
+    view.narrow = getComputedStyle($('card')).getPropertyValue('--sheet-layout') === '1';
+    // Frame the model in the space between controls, including the mobile
+    // sheet. Measurements happen on layout changes, never in the frame loop.
+    const card = $('card').getBoundingClientRect();
+    view.left = view.narrow ? 0 : card.right + 12;
+    view.labelRight = $('btn-in').getBoundingClientRect().left - 16;
+    document.documentElement.style.setProperty('--card-width', card.width + 'px');
+    for (const c of callouts) c.width = 0;
+    const right = view.w - (view.narrow ? 0 : 48);
+    const top = view.narrow ? Math.max(52, $('btn-layers').getBoundingClientRect().bottom + 4) : Math.min(68, view.h * 0.12);
+    const bottom = view.narrow ? card.top - 50 : view.h - Math.min(74, view.h * 0.14);
+    view.usableH = Math.max(0.2, (bottom - top) / view.h);
+    view.usableW = (right - view.left) / view.h;
+    view.offX = (view.left + right) / view.w - 1;
+    view.offY = 1 - (top + bottom) / view.h;
+    document.documentElement.style.setProperty('--center', ((view.left + right) / 2) + 'px');
+    document.documentElement.style.setProperty('--sheet', (view.h - card.top) + 'px');
     const cw = Math.max(2, Math.round(view.w * view.dpr)), ch = Math.max(2, Math.round(view.h * view.dpr));
     if (canvas.width !== cw || canvas.height !== ch) {
       canvas.width = cw;
@@ -208,8 +245,9 @@ async function boot() {
     }
     panel.hidden = !id;
     for (const b of $('part-list').children) b.setAttribute('aria-current', String(Number(b.dataset.part) === id));
-    // The tour callouts step aside while a part is being inspected; the panel sits over them.
-    $('callouts').classList.toggle('muted', !!id);
+    $('callouts').hidden = !!id || !labelsEnabled;
+    $('explorer').classList.toggle('inspecting', !!id);
+    hideTip();
     invalidate();
   }
   const pickAt = (x, y) => (lost ? 0 : renderer.pick(matrices(), x, y, view.w, view.h));
@@ -250,6 +288,7 @@ async function boot() {
     const ids = [];
     for (const layer of LAYERS) if (hiddenLayers.has(layer.id)) for (const key of layer.parts) ids.push(PART_ID[key]);
     renderer.setHidden(ids);
+    $('btn-restore').disabled = hiddenLayers.size === 0;
     if (selected && hiddenLayers.has(layerOf[selected])) select(0);
     for (const box of $('layer-list').querySelectorAll('input')) box.checked = !hiddenLayers.has(box.value);
     hideTip();
@@ -285,14 +324,32 @@ async function boot() {
         // Choosing a part whose layer is off turns that layer back on.
         if (hiddenLayers.has(layerOf[p.id])) setLayer(layerOf[p.id], true);
         select(p.id);
-        if (view.narrow) toggleModelPanel(false); // on a phone the panel covers the model
+        toggleModelPanel(false);
+        $('btn-inspect-close').focus();
       });
       $('part-list').appendChild(b);
     });
+  const search = $('part-search');
+  function filterParts() {
+    const query = search.value.trim().toLowerCase();
+    let matches = 0;
+    for (const b of $('part-list').children) {
+      b.hidden = !b.textContent.toLowerCase().includes(query);
+      if (!b.hidden) matches++;
+    }
+    $('part-count').textContent = String(matches);
+    $('no-parts').hidden = matches !== 0;
+  }
+  search.addEventListener('input', filterParts);
+  filterParts();
+  $('btn-restore').addEventListener('click', () => {
+    hiddenLayers.clear();
+    applyLayers();
+  });
   function toggleModelPanel(force) {
     const panel = $('model-panel');
     const show = force ?? panel.hidden;
-    if (show) { toggleHelp(false); toggleSources(false); }
+    if (show) { toggleTour(false); toggleHelp(false); toggleSources(false); }
     panel.hidden = !show;
     $('btn-layers').setAttribute('aria-expanded', String(show));
   }
@@ -315,6 +372,7 @@ async function boot() {
   $('advisory').hidden = false;
   function dismissAdvisory(thenSources) {
     $('advisory').hidden = true;
+    $('explorer').inert = false;
     if (thenSources) {
       toggleSources(true);
       $('btn-sources').focus();
@@ -337,7 +395,7 @@ async function boot() {
   function toggleSources(force) {
     const panel = $('sources');
     const show = force ?? panel.hidden;
-    if (show) { toggleHelp(false); toggleModelPanel(false); }
+    if (show) { toggleTour(false); toggleHelp(false); toggleModelPanel(false); }
     panel.hidden = !show;
     $('btn-sources').setAttribute('aria-expanded', String(show));
   }
@@ -368,32 +426,96 @@ async function boot() {
   // ---- tour UI --------------------------------------------------------------
   let stopIndex = 0;
   const seq = { playing: false, paused: false, t: 0, fade: 0, doorsOpen: false, nudged: false };
-  const doorPose = [0, 0, 0]; // openings last written to the door instance buffers
+  const doorPose = [0, 0, 0];
+  const demo = { open: false, amount: 0 };
+  let speed = 1;
+  let labelsEnabled = true;
   let poolDepth = 0; // meltwater depth last written, in metres
   const cooling = { on: false, t: 0, fade: 0 }; // sprays and air return on the long-term cooling stop
   let litStep = -2; // step last highlighted in the list; -2 forces a refresh
   let scrubShown = -1; // slider value last written to the DOM
+  const cardBody = $('card-body');
+  function markOverflow() {
+    cardBody.classList.toggle('more', cardBody.scrollHeight - cardBody.clientHeight - cardBody.scrollTop > 2);
+  }
+  cardBody.addEventListener('scroll', markOverflow, { passive: true });
+  new ResizeObserver(markOverflow).observe(cardBody);
   const dots = $('dots');
   STOPS.forEach((s, i) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.setAttribute('aria-label', `Stop ${i + 1}: ${s.title}`);
+    b.title = s.title;
     b.addEventListener('click', () => goStop(i));
     dots.appendChild(b);
+    const item = b.cloneNode();
+    item.textContent = s.title;
+    if (s.sequence || s.cooling || s.demo) item.appendChild(icon('play'));
+    item.addEventListener('click', () => {
+      goStop(i);
+      $('btn-tour').focus();
+    });
+    $('tour-list').appendChild(item);
   });
+  function toggleTour(show = $('tour-list').hidden) {
+    $('btn-tour').setAttribute('aria-expanded', String(show));
+    $('tour-list').hidden = !show;
+    if (show) {
+      toggleHelp(false);
+      toggleSources(false);
+      toggleModelPanel(false);
+      $('tour-list').children[stopIndex].focus();
+    }
+  }
   const calloutLayer = $('callouts');
   let callouts = [];
 
-  const playLabel = () => (!seq.playing ? 'Play sequence' : seq.paused ? 'Resume' : 'Pause');
-  const coolingLabel = () => (cooling.on ? 'Hide sprays and air return' : 'Show sprays and air return');
+  const playLabel = () => !seq.playing ? 'Play sequence' : !seq.paused ? 'Pause' : seq.t >= SEQUENCE_LENGTH ? 'Replay' : 'Resume';
+  const coolingLabel = () => cooling.on ? 'Hide sprays and air return' : 'Show sprays and air return';
+  const demoLabel = () => (demo.open ? 'Close ' : 'Open ') + (STOPS[stopIndex].demo === 'deck' ? 'deck doors' : 'inlet doors');
+
+  function playbackButton(text, fn, active) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'play';
+    b.addEventListener('click', fn);
+    setPlaybackLabel(b, text, active);
+    return b;
+  }
+  function setPlaybackLabel(b, text, active) {
+    b.replaceChildren(icon(active ? 'pause' : 'play'), text);
+  }
+  function legend(items) {
+    const key = document.createElement('div');
+    key.className = 'legend';
+    for (const [color, label] of items) {
+      const item = document.createElement('span');
+      item.className = color;
+      item.textContent = label;
+      key.appendChild(item);
+    }
+    return key;
+  }
 
   function renderCard() {
     const stop = STOPS[stopIndex];
     $('card-index').textContent = `${String(stopIndex + 1).padStart(2, '0')} / ${String(STOPS.length).padStart(2, '0')}`;
     $('card-title').textContent = stop.title;
-    const body = $('card-body');
+    const body = cardBody;
     body.textContent = '';
-    for (const text of stop.body) {
+    if (stop.demo) {
+      const btn = playbackButton(demoLabel(), () => toggleDoors(), demo.open);
+      btn.id = 'btn-demo';
+      btn.setAttribute('aria-pressed', String(demo.open));
+      body.appendChild(btn);
+    }
+    if (stop.cooling) {
+      const btn = playbackButton(coolingLabel(), () => toggleCooling(), cooling.on);
+      btn.id = 'btn-cooling';
+      btn.setAttribute('aria-pressed', String(cooling.on));
+      body.append(btn, legend([['water', 'Spray'], ['air', 'Air return']]));
+    }
+    if (!stop.sequence) for (const text of stop.body) {
       const p = document.createElement('p');
       p.textContent = text;
       body.appendChild(p);
@@ -401,20 +523,32 @@ async function boot() {
     if (stop.steps) {
       const bar = document.createElement('div');
       bar.className = 'transport';
-      const play = document.createElement('button');
-      play.type = 'button';
-      play.className = 'play';
+      const play = playbackButton(playLabel(), playPause, seq.playing && !seq.paused);
       play.id = 'btn-play';
-      play.textContent = playLabel();
-      play.addEventListener('click', () => playPause());
       const reset = document.createElement('button');
       reset.type = 'button';
-      reset.className = 'ghost';
+      reset.className = 'icon-btn';
       reset.id = 'btn-seq-reset';
-      reset.textContent = 'Reset';
+      reset.title = 'Reset sequence';
+      reset.setAttribute('aria-label', reset.title);
+      reset.appendChild(icon('reset'));
       reset.addEventListener('click', () => toggleSequence(false));
-      bar.append(play, reset);
+      const rate = document.createElement('select');
+      rate.id = 'speed';
+      rate.setAttribute('aria-label', 'Playback speed');
+      for (const value of [0.25, 0.5, 1, 2]) rate.add(new Option(value + '×', String(value), false, value === speed));
+      rate.addEventListener('change', () => { speed = Number(rate.value); });
+      const time = document.createElement('span');
+      time.id = 'elapsed';
+      time.setAttribute('aria-hidden', 'true');
+      bar.append(play, rate, reset);
       body.appendChild(bar);
+      const caption = document.createElement('div');
+      caption.className = 'timeline-caption';
+      const stage = document.createElement('span');
+      stage.id = 'stage';
+      caption.append(stage, time);
+      body.appendChild(caption);
 
       const scrub = document.createElement('input');
       scrub.type = 'range';
@@ -428,7 +562,7 @@ async function boot() {
       scrub.addEventListener('input', () => seekSequence(Number(scrub.value), { fromSlider: true }));
       // Once the handle is let go, rebuild the shadow maps for the doors as they now stand.
       scrub.addEventListener('change', () => { if (seq.paused) { renderer.invalidateShadows(); invalidate(); } });
-      body.appendChild(scrub);
+      body.append(scrub, legend([['steam', 'Steam'], ['vapor', 'Cooled flow'], ['water', 'Meltwater']]));
       scrubShown = -1;
 
       const ol = document.createElement('ol');
@@ -444,20 +578,12 @@ async function boot() {
         ol.appendChild(li);
       });
       body.appendChild(ol);
+      const note = document.createElement('p');
+      note.className = 'note';
+      note.textContent = stop.body.join(' ');
+      body.appendChild(note);
       litStep = -2;
-    }
-    if (stop.cooling) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'play';
-      btn.id = 'btn-cooling';
-      btn.textContent = coolingLabel();
-      btn.setAttribute('aria-pressed', String(cooling.on));
-      btn.addEventListener('click', () => toggleCooling());
-      const bar = document.createElement('div');
-      bar.className = 'transport';
-      bar.appendChild(btn);
-      body.appendChild(bar);
+      updateTimeline();
     }
     if (stop.figures) {
       const f = document.createElement('div');
@@ -474,56 +600,89 @@ async function boot() {
       body.appendChild(f);
     }
     if (stop.sources) {
-      const refs = document.createElement('p');
-      refs.className = 'note refs';
-      refs.append('Sources: ');
-      stop.sources.forEach((id, i) => {
-        if (i) refs.append(' · ');
-        refs.appendChild(sourceLink(sourceById[id], sourceById[id].short));
+      const refs = document.createElement('details');
+      refs.className = 'refs';
+      const summary = document.createElement('summary');
+      summary.append(icon('book'), 'Sources for this stop (' + stop.sources.length + ')', icon('down'));
+      refs.appendChild(summary);
+      for (const id of stop.sources) refs.appendChild(sourceLink(sourceById[id], sourceById[id].short));
+      if (stopIndex === 0 || stop.sequence) {
+        const n = document.createElement('p');
+        n.className = 'note';
+        n.textContent = NOTE;
+        refs.appendChild(n);
+      }
+      refs.addEventListener('toggle', () => {
+        if (refs.open) body.scrollTop = body.scrollHeight;
+        markOverflow();
       });
       body.appendChild(refs);
     }
-    if (stopIndex === 0 || stop.sequence) {
-      const n = document.createElement('p');
-      n.className = 'note';
-      n.append(NOTE + ' ');
-      const more = document.createElement('button');
-      more.type = 'button';
-      more.className = 'ghost inline';
-      more.textContent = 'Sources and accuracy';
-      more.addEventListener('click', () => toggleSources(true));
-      n.appendChild(more);
-      body.appendChild(n);
-    }
     body.scrollTop = 0;
-    [...dots.children].forEach((d, i) => d.setAttribute('aria-current', i === stopIndex ? 'true' : 'false'));
+    for (const nav of [dots, $('tour-list')]) {
+      [...nav.children].forEach((d, i) => d.setAttribute('aria-current', String(i === stopIndex)));
+    }
     $('btn-prev').disabled = stopIndex === 0;
-    $('btn-next').disabled = stopIndex === STOPS.length - 1;
+    const next = $('btn-next');
+    const last = stopIndex === STOPS.length - 1;
+    next.querySelector('span').textContent = last ? 'Restart tour' : 'Next stop';
+    next.title = STOPS[last ? 0 : stopIndex + 1].title;
+    next.setAttribute('aria-label', last ? 'Restart tour' : 'Next stop, ' + next.title);
+    markOverflow();
+  }
 
+  function renderLabels(labels = []) {
     calloutLayer.textContent = '';
-    callouts = (stop.callouts || []).map(([key, label]) => {
+    callouts = labels.map(([key, label]) => {
       const el = document.createElement('div');
       el.className = 'callout';
-      el.innerHTML = '<i></i><em></em><span></span>';
-      el.querySelector('span').textContent = label;
+      const id = PART_ID[LABEL_PARTS[key] || key];
+      const tag = document.createElement(id ? 'button' : 'span');
+      tag.textContent = label;
+      if (id) {
+        tag.type = 'button';
+        tag.title = 'Identify ' + PARTS[id][1];
+        tag.addEventListener('click', () => {
+          select(id);
+          $('btn-inspect-close').focus();
+        });
+      }
+      const line = document.createElement('i');
+      line.setAttribute('aria-hidden', 'true');
+      el.append(line, tag);
       calloutLayer.appendChild(el);
-      return { el, p: ANCHORS[key] };
+      return { el, line, tag, id, p: ANCHORS[key] };
     });
   }
 
   function goStop(i, instant = false) {
     i = clamp(i, 0, STOPS.length - 1);
-    if (i !== stopIndex && seq.playing) toggleSequence(false);
-    if (i !== stopIndex && cooling.on) toggleCooling(false);
+    toggleTour(false);
+    if (i !== stopIndex) {
+      select(0);
+      demo.open = false;
+      demo.amount = 0;
+      // Both animations share one point buffer. End the previous one here
+      // so its fade-out cannot overwrite a newly started animation.
+      if (seq.playing || seq.fade || cooling.on || cooling.fade) {
+        Object.assign(seq, { playing: false, paused: false, t: 0, fade: 0, doorsOpen: false, nudged: false });
+        Object.assign(cooling, { on: false, t: 0, fade: 0 });
+        renderer.setPoints(flow.data, 0);
+        renderer.flowTime = 0;
+        setPool(0);
+      }
+      setDoors([0, 0, 0], true);
+    }
     stopIndex = i;
     renderCard();
-    flyTo(stopView(STOPS[i]), instant);
+    applySize();
+    setPreset('tour', instant);
   }
 
   // ---- pipe-break sequence --------------------------------------------------
   function syncPlayButton() {
     const btn = $('btn-play');
-    if (btn) btn.textContent = playLabel();
+    if (btn) setPlaybackLabel(btn, playLabel(), seq.playing && !seq.paused);
   }
   /** Starts the sequence from the beginning, or stops it and closes the doors. */
   function toggleSequence(on = !seq.playing) {
@@ -542,17 +701,16 @@ async function boot() {
     invalidate();
   }
   function playPause() {
-    if (!seq.playing) toggleSequence(true);
+    if (!seq.playing || seq.t >= SEQUENCE_LENGTH) toggleSequence(true);
     else pauseSequence(!seq.paused);
   }
-  /** Moves the playhead. Dragging the slider on a stopped sequence opens it paused. */
+  /** Slider input holds the chosen frame even if the sequence was moving. */
   function seekSequence(t, { fromSlider = false } = {}) {
-    if (!seq.playing) {
-      seq.playing = true;
-      seq.paused = fromSlider;
-      seq.doorsOpen = true;
-    }
-    seq.t = Math.max(0, t);
+    seq.playing = true;
+    seq.doorsOpen = true;
+    if (fromSlider) seq.paused = true;
+    seq.t = clamp(t, 0, SEQUENCE_LENGTH);
+    seq.fade = 1;
     seq.nudged = true; // draw the move at sequence resolution, like any other sequence frame
     if (!fromSlider && seq.paused) renderer.invalidateShadows();
     syncPlayButton();
@@ -564,7 +722,7 @@ async function boot() {
     cooling.on = on;
     const btn = $('btn-cooling');
     if (btn) {
-      btn.textContent = coolingLabel();
+      setPlaybackLabel(btn, coolingLabel(), on);
       btn.setAttribute('aria-pressed', String(on));
     }
     invalidate();
@@ -578,75 +736,110 @@ async function boot() {
     return true;
   }
 
-  /** Advances the sequence and returns true while it still needs frames. */
-  function updateSequence(dt) {
-    if (!seq.playing && seq.fade <= 0 && !seq.doorsOpen) return false;
-    const fadeBefore = seq.fade;
-    if (seq.playing) {
-      if (!seq.paused) seq.t += dt;
-      seq.fade = Math.min(1, seq.fade + dt * 2);
-    } else {
-      seq.fade = Math.max(0, seq.fade - dt * 1.5);
-    }
-    const T = seq.t;
-    const k = seq.playing ? 1 : seq.fade;
-    // The sequence loops with the doors held open, so only rebuild and upload
-    // the 100 door matrices on frames where a door has actually moved.
-    const lo = smoothstep(1.2, 2.4, T) * k, mi = smoothstep(4.6, 6.2, T) * k, to = smoothstep(5.6, 7.4, T) * k;
-    if (lo !== doorPose[0] || mi !== doorPose[1] || to !== doorPose[2]) {
-      doorPose[0] = lo; doorPose[1] = mi; doorPose[2] = to;
-      built.setDoors(lo, mi, to);
-      renderer.updateInstances(handles.lowerDoors, built.doors.lower.matrices);
-      renderer.updateInstances(handles.midDeckDoors, built.doors.mid.matrices);
-      renderer.updateInstances(handles.topDeckDoors, built.doors.top.matrices);
-    }
-    // Meltwater gathers on the lower compartment floor as the ice does its work.
-    const pool = Math.round(smoothstep(4.5, SEQUENCE_LENGTH, T) * 0.7 * k * 200) / 200;
-    if (pool !== poolDepth) {
-      poolDepth = pool;
-      built.setWater(pool);
-      renderer.updateInstances(handles.meltwater, built.water.matrices);
-    }
-    if (seq.fade > 0) {
-      const count = flow.update(T, seq.fade);
-      renderer.setPoints(flow.data, count);
-    } else {
-      renderer.setPoints(flow.data, 0);
-      seq.doorsOpen = false;
-      seq.t = 0;
-      renderer.invalidateShadows();
-    }
-    let active = -1;
-    if (seq.playing) for (let i = 0; i < STEP_STARTS.length; i++) if (T >= STEP_STARTS[i]) active = i;
+  function setDoors(pose, settled) {
+    if (pose.every((v, i) => v === doorPose[i])) return;
+    built.setDoors(...pose);
+    const groups = [built.doors.lower, built.doors.mid, built.doors.top];
+    groups.forEach((group, i) => {
+      if (pose[i] !== doorPose[i]) renderer.updateInstances(handles[group.name], group.matrices);
+      doorPose[i] = pose[i];
+    });
+    if (settled) renderer.invalidateShadows();
+  }
+  function setPool(depth) {
+    if (poolDepth === depth) return;
+    poolDepth = depth;
+    built.setWater(depth);
+    renderer.updateInstances(handles.meltwater, built.water.matrices);
+  }
+
+  function toggleDoors() {
+    demo.open = !demo.open;
+    const btn = $('btn-demo');
+    btn.setAttribute('aria-pressed', String(demo.open));
+    setPlaybackLabel(btn, demoLabel(), demo.open);
+    if (demo.open && hiddenLayers.has('iceStructure')) setLayer('iceStructure', true);
+    invalidate();
+  }
+
+  function updateTimeline() {
+    const active = seq.playing ? STEP_STARTS.findLastIndex((t) => seq.t >= t) : -1;
     if (active !== litStep) {
       litStep = active;
       const list = $('steps');
-      const last = STEP_STARTS.length - 1;
-      if (list) [...list.children].forEach((li, i) => li.classList.toggle('on', i === active || (active === last && i >= 2)));
+      const stage = $('stage');
+      if (stage) stage.textContent = active < 0 ? 'Illustrative timing' : 'Step ' + (active + 1) + ' of ' + STEP_STARTS.length + ' · illustrative';
+      if (list) [...list.children].forEach((li, i) => {
+        li.classList.toggle('on', i === active);
+        li.firstChild.setAttribute('aria-current', String(i === active));
+      });
     }
-    const shown = Math.min(SEQUENCE_LENGTH, seq.t);
-    if (Math.abs(shown - scrubShown) > 0.02) {
-      const scrub = $('seq-scrub');
-      if (scrub) scrub.value = String(shown);
-      scrubShown = shown;
+    const shown = seq.playing ? Math.round(seq.t * 20) / 20 : 0;
+    if (shown === scrubShown) return;
+    scrubShown = shown;
+    const scrub = $('seq-scrub');
+    if (scrub) {
+      scrub.value = String(shown);
+      $('elapsed').textContent = shown.toFixed(1) + ' / ' + SEQUENCE_LENGTH + ' s';
     }
-    // While paused nothing moves, so the loop is free to stop and refine the frame.
-    const nudged = seq.nudged;
+  }
+
+  /** Returns true for each changed pose, including the last one before rest. */
+  function updateSequence(dt) {
+    const mode = STOPS[stopIndex].demo;
+    if (mode) {
+      const target = Number(demo.open);
+      if (demo.amount === target) return false;
+      const delta = motion.matches ? 1 : dt / (mode === 'deck' ? 1.65 : 1.05);
+      demo.amount = clamp(demo.amount + (demo.open ? delta : -delta), 0, 1);
+      setDoors(doorPoseAt(0, 0, mode, demo.amount), demo.amount === target);
+      return true;
+    }
+    if (!seq.playing && !seq.doorsOpen) return false;
+    // No repeated particle generation, uploads or time advance while refining.
+    if (seq.paused && !seq.nudged && seq.fade === 1) return false;
+    if (seq.playing) {
+      if (!seq.paused) seq.t = Math.min(SEQUENCE_LENGTH, seq.t + dt * speed);
+      seq.fade = Math.min(1, seq.fade + dt * 2);
+      if (seq.t === SEQUENCE_LENGTH) pauseSequence();
+    } else {
+      seq.fade = Math.max(0, seq.fade - dt * 1.5);
+    }
+    const k = seq.playing ? 1 : seq.fade;
+    setDoors(doorPoseAt(seq.t, k), false);
+    setPool(Math.round(smoothstep(4.5, SEQUENCE_LENGTH, seq.t) * 0.7 * k * 200) / 200);
+    renderer.flowTime = seq.t;
+    if (seq.fade > 0) {
+      renderer.setPoints(flow.data, flow.update(seq.t, seq.fade));
+    } else {
+      renderer.setPoints(flow.data, 0);
+      seq.doorsOpen = false;
+      seq.t = renderer.flowTime = 0;
+      renderer.invalidateShadows();
+    }
+    updateTimeline();
     seq.nudged = false;
-    return (seq.playing && !seq.paused) || seq.fade !== fadeBefore || (!seq.playing && seq.doorsOpen) || nudged;
+    return true;
   }
 
   // ---- input ----------------------------------------------------------------
   const pointers = new Map();
   let pinch = 0;
   let multiTouch = false; // a second finger joined this gesture, so it is not a tap
-  const touchUser = () => { userMoved = true; stiffness = 12; hideTip(); invalidate(); };
+  function touchUser() {
+    if (!userMoved) for (const b of $('views').children) b.setAttribute('aria-pressed', 'false');
+    userMoved = true;
+    hideTip();
+    invalidate();
+  }
   function orbit(dx, dy) {
+    interruptFlight();
     goal.az -= dx * 0.0052;
     goal.el = clamp(goal.el + dy * 0.0045, -6 * DEG, 86 * DEG);
     touchUser();
   }
   function pan(dx, dy) {
+    interruptFlight();
     const s = (goal.dist * Math.tan(FOV / 2) * 2) / view.h;
     const ca = Math.cos(goal.az), sa = Math.sin(goal.az);
     goal.tx = clamp(goal.tx - dx * s * ca, -30, 30);
@@ -655,6 +848,7 @@ async function boot() {
     touchUser();
   }
   function zoom(factor) {
+    interruptFlight();
     goal.dist = clamp(goal.dist * factor, 9, 330);
     touchUser();
   }
@@ -712,11 +906,11 @@ async function boot() {
     zoom(Math.exp(clamp(e.deltaY * unit, -400, 400) * 0.0011));
   }, { passive: false });
 
-  function resetView() { flyTo(stopView(STOPS[stopIndex])); }
+  function resetView() { setPreset('tour'); }
   function toggleHelp(force) {
     const help = $('help');
     const show = force ?? help.hidden;
-    if (show) { toggleModelPanel(false); toggleSources(false); }
+    if (show) { toggleTour(false); toggleModelPanel(false); toggleSources(false); }
     help.hidden = !show;
     $('btn-help').setAttribute('aria-expanded', String(show));
   }
@@ -728,6 +922,8 @@ async function boot() {
       if (e.key === 'Escape') { dismissAdvisory(false); e.preventDefault(); }
       return;
     }
+    if (t === search && e.key !== 'Escape') return;
+    if (t instanceof HTMLSelectElement) return;
     // Leave a focused control its own keys: buttons activate, the slider scrubs.
     if (t instanceof HTMLButtonElement && (e.key === ' ' || e.key === 'Enter')) return;
     if (t instanceof HTMLInputElement && (e.key === ' ' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End' || e.key.startsWith('Page'))) return;
@@ -746,23 +942,45 @@ async function boot() {
     else if (k === 's' || k === 'S') toggleSources();
     else if (k === ' ' && STOPS[stopIndex].sequence) playPause();
     else if (k === ' ' && STOPS[stopIndex].cooling) toggleCooling();
-    else if (k === 'Escape') { if (!$('help').hidden) toggleHelp(false); else if (!$('sources').hidden) toggleSources(false); else if (!$('model-panel').hidden) toggleModelPanel(false); else select(0); }
+    else if (k === ' ' && STOPS[stopIndex].demo) toggleDoors();
+    else if (k === 'Escape') {
+      if (!$('tour-list').hidden) { toggleTour(false); $('btn-tour').focus(); }
+      else if (!$('help').hidden) { toggleHelp(false); $('btn-help').focus(); }
+      else if (!$('sources').hidden) { toggleSources(false); $('btn-sources').focus(); }
+      else if (!$('model-panel').hidden) { toggleModelPanel(false); $('btn-layers').focus(); }
+      else { select(0); canvas.focus(); }
+    }
     else if (k === ']') goStop(stopIndex + 1);
     else if (k === '[') goStop(stopIndex - 1);
     else return;
     e.preventDefault();
   });
 
+  for (const b of $('views').children) b.addEventListener('click', () => setPreset(b.dataset.view));
+  $('btn-in').addEventListener('click', () => zoom(0.8));
+  $('btn-out').addEventListener('click', () => zoom(1.25));
   $('btn-reset').addEventListener('click', resetView);
+  $('btn-tour').addEventListener('click', () => toggleTour());
+  $('btn-labels').addEventListener('click', () => {
+    labelsEnabled = !labelsEnabled;
+    $('btn-labels').setAttribute('aria-pressed', String(labelsEnabled));
+    calloutLayer.hidden = !labelsEnabled || !!selected;
+    if (!calloutLayer.hidden) refreshLabels();
+  });
+  for (const close of document.querySelectorAll('.panel-head .close')) {
+    const button = document.querySelector('button[aria-controls="' + close.closest('aside').id + '"]');
+    close.addEventListener('click', () => { button.click(); button.focus(); });
+  }
   $('btn-help').addEventListener('click', () => toggleHelp());
   $('btn-layers').addEventListener('click', () => toggleModelPanel());
   $('btn-sources').addEventListener('click', () => toggleSources());
   $('btn-prev').addEventListener('click', () => goStop(stopIndex - 1));
-  $('btn-next').addEventListener('click', () => goStop(stopIndex + 1));
-  $('btn-inspect-close').addEventListener('click', () => select(0));
+  $('btn-next').addEventListener('click', () => goStop((stopIndex + 1) % STOPS.length));
+  $('btn-inspect-close').addEventListener('click', () => { select(0); canvas.focus(); });
   $('btn-collapse').addEventListener('click', () => {
     const collapsed = $('card').classList.toggle('collapsed');
-    $('btn-collapse').textContent = collapsed ? 'Show' : 'Hide';
+    applySize();
+    if (!userMoved) setPreset(preset, true);
     $('btn-collapse').setAttribute('aria-expanded', String(!collapsed));
     $('btn-collapse').setAttribute('aria-label', collapsed ? 'Expand the description' : 'Collapse the description');
   });
@@ -772,6 +990,7 @@ async function boot() {
     applySize();
   });
   document.addEventListener('pointerdown', (e) => {
+    if (!$('tour-list').hidden && !e.target.closest('#tour-list, #btn-tour')) toggleTour(false);
     if (!$('help').hidden && !e.target.closest('#help') && !e.target.closest('#btn-help')) toggleHelp(false);
   });
 
@@ -783,26 +1002,62 @@ async function boot() {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(() => {
       applySize();
-      if (!userMoved) flyTo(stopView(STOPS[stopIndex]), true);
+      if (!userMoved) setPreset(preset, true);
     }, 80);
   });
 
   // ---- callouts -------------------------------------------------------------
+  function refreshLabels() {
+    const m = matrices();
+    updateCallouts(mul(m.proj, m.view));
+  }
   function updateCallouts(vp) {
-    const stop = STOPS[stopIndex];
-    const sv = stopView(stop);
+    if (calloutLayer.hidden || view.narrow || view.h <= 520) return;
+    const sv = presetView();
     let dAz = Math.abs(cam.az - sv.az) % (Math.PI * 2);
     if (dAz > Math.PI) dAz = Math.PI * 2 - dAz;
-    const near = dAz < 0.5 && Math.abs(cam.el - sv.el) < 0.4 && cam.dist / sv.dist > 0.55 && cam.dist / sv.dist < 1.7;
+    const near = (!flight || elapsed > flight.duration * 0.8)
+      && dAz < 0.5 && Math.abs(cam.el - sv.el) < 0.4
+      && cam.dist / sv.dist > 0.55 && cam.dist / sv.dist < 1.7;
+    const centre = view.w * (1 + view.offX) / 2;
+    const columns = [[], []];
+    for (const c of callouts) c.width ||= c.tag.offsetWidth;
     for (const c of callouts) {
       const q = xfPoint4(vp, c.p);
-      const x = (q[0] / q[3] * 0.5 + 0.5) * view.w;
-      const y = (1 - (q[1] / q[3] * 0.5 + 0.5)) * view.h;
-      const on = near && q[3] > 0 && x > 8 && x < view.w - 8 && y > 40 && y < view.h - 8;
+      c.x = (q[0] / q[3] * 0.5 + 0.5) * view.w;
+      c.y = (0.5 - q[1] / q[3] * 0.5) * view.h;
+      const on = near && !renderer.hidden[c.id] && q[3] > 0
+        && c.x > view.left && c.x < view.w - 18 && c.y > 65 && c.y < view.h - 70;
       c.el.classList.toggle('show', on);
-      c.el.classList.toggle('left', x > view.w - 190);
-      c.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
+      if (on) columns[Number(c.x >= centre)].push(c);
     }
+    // Anchor text to two rails. Only transforms change while orbiting.
+    columns.forEach((column, i) => {
+      const dir = i ? 1 : -1;
+      const limit = i ? view.labelRight - centre : centre - view.left;
+      const span = Math.min(view.h * 0.35, limit - Math.max(0, ...column.map((c) => c.width)) - 4);
+      const x = centre + dir * span;
+      placeLabels(column, 92, view.h - 92, 48);
+      const occupied = [];
+      for (const c of column) {
+        // A close-up can put the anchor itself inside the label column.
+        // Nudge the label to the nearest clear row, keeping its pin fixed.
+        const blocked = column.filter((p) => (p.x - x) * dir >= -18 && (p.x - x) * dir <= c.width + 18);
+        const row = [0, -40, 40, -80, 80, -120, 120].map((d) => c.labelY + d).find((v) =>
+          v >= 84 && v <= view.h - 84 && occupied.every((y) => Math.abs(y - v) >= 36)
+          && blocked.every((p) => Math.abs(p.y - v) >= 27));
+        if (row === undefined || span < 2) {
+          c.el.classList.remove('show');
+          continue;
+        }
+        c.labelY = row;
+        occupied.push(row);
+        const dx = x - c.x, dy = c.labelY - c.y;
+        c.el.style.transform = 'translate(' + c.x.toFixed(1) + 'px,' + c.y.toFixed(1) + 'px)';
+        c.line.style.transform = 'rotate(' + Math.atan2(dy, dx) + 'rad) scaleX(' + Math.hypot(dx, dy) + ')';
+        c.tag.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px) translate(' + (i ? 0 : -100) + '%, -50%)';
+      }
+    });
   }
 
   // ---- performance readout --------------------------------------------------
@@ -857,16 +1112,23 @@ async function boot() {
     asleep = false;
     const dt = resumed ? 1 / 60 : Math.min(0.1, since / 1000);
 
-    const k = 1 - Math.exp(-dt * stiffness);
     let moving = false;
-    for (const key of ['az', 'el', 'dist', 'tx', 'ty', 'tz']) {
-      const d = goal[key] - cam[key];
-      const eps = key === 'az' || key === 'el' ? 1.5e-4 : 1.5e-3 * Math.max(1, cam.dist * 0.05);
-      if (Math.abs(d) > eps) {
-        cam[key] += d * k;
-        moving = true;
-      } else {
-        cam[key] = goal[key];
+    if (flight) {
+      elapsed += dt;
+      flight.at(elapsed, cam);
+      if (elapsed >= flight.duration) flight = null;
+      moving = true;
+    } else {
+      const k = motion.matches ? 1 : 1 - Math.exp(-dt * 12);
+      for (const key of ['az', 'el', 'dist', 'tx', 'ty', 'tz']) {
+        const d = goal[key] - cam[key];
+        const eps = key === 'az' || key === 'el' ? 1.5e-4 : 1.5e-3 * Math.max(1, cam.dist * 0.05);
+        if (Math.abs(d) > eps) {
+          cam[key] += d * k;
+          moving = true;
+        } else {
+          cam[key] = goal[key];
+        }
       }
     }
     const sequenceBusy = updateSequence(dt), coolingBusy = updateCooling(dt); // both must run every frame
@@ -882,7 +1144,7 @@ async function boot() {
       const m = matrices();
       chooseBasketLod(m);
       renderer.render(m, { reset: true, scale });
-      updateCallouts(mul(m.proj, m.view));
+      if (moving || dirty) updateCallouts(mul(m.proj, m.view));
       dirty = false;
       drew = true;
       settleTimer = now;
@@ -907,9 +1169,7 @@ async function boot() {
   }
 
   // ---- go -------------------------------------------------------------------
-  applySize();
-  renderCard();
-  flyTo(stopView(STOPS[0]), true);
+  goStop(0, true);
   {
     const m = matrices();
     chooseBasketLod(m);
@@ -925,15 +1185,15 @@ async function boot() {
   // Hooks for automated checks and for measuring (no effect on normal use).
   window.__ice = {
     renderer, cam, goal, view, stops: STOPS, parts: PARTS, triangles: built.triangles,
-    setView(v) { Object.assign(goal, v); Object.assign(cam, goal); userMoved = true; invalidate(); },
+    setView(v) { interruptFlight(); Object.assign(goal, v); Object.assign(cam, goal); touchUser(); },
     goStop, toggleSequence, pauseSequence, seekSequence, toggleCooling, select, pickAt, toggleStats, setLayer, toggleModelPanel,
     state: () => ({
       sample: renderer.sample, max: maxSamples(), scale: renderer.viewW / renderer.width, governor: gov.scale,
       still, hdr: renderer.hdr, gpu: renderer.gpuName, gpuMs: renderer.gpuMs, basketLod: handles.baskets.lod,
-      selected, looping: rafId !== 0, triangles: renderer.stats.triangles, seq: { ...seq },
+      selected, looping: rafId !== 0, triangles: renderer.stats.triangles, seq: { ...seq }, speed, doorPose: [...doorPose],
       tier: renderer.tier, hiddenLayers: [...hiddenLayers], poolDepth, cooling: { ...cooling },
     }),
-    setSequenceTime(t) { seq.t = t; invalidate(); },
+    setSequenceTime(t) { seq.t = clamp(t, 0, SEQUENCE_LENGTH); seq.nudged = true; invalidate(); },
     /**
      * Times the current view with and without the depth pre-pass and returns
      * milliseconds per frame for each. Run `__ice.bench()` in the console. The

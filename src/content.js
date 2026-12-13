@@ -236,21 +236,20 @@ export const STOPS = [
     id: 'overview',
     title: 'Ice condenser containment',
     body: [
-      'A pressurized-water reactor building that wraps the reactor in a 300° ring of borated ice. If a coolant pipe breaks, the steam can only reach the upper building by passing through that ice, and most of it condenses on the way.',
-      'Absorbing the energy this way lets the structure be roughly half to two-thirds the volume, and about a quarter of the design pressure, of a conventional large dry containment.',
-      'Click or tap any part of the model to identify it, or open Layers to peel the building apart and find a part by name.',
+      'A 300° ring of borated ice surrounds the reactor. If a coolant pipe breaks, steam must pass through the ice to reach the upper compartment. Most of it condenses on the way.',
+      'Absorbing energy in the ice allows roughly half to two-thirds the volume and about a quarter of the design pressure of a conventional large dry containment.',
     ],
-    figures: [['1,944', 'ice baskets'], ['24', 'bays over ≈300°'], ['≈ 1.9–2.5 million lb', 'of ice required, by plant']],
+    figures: [['1,944', 'ice baskets'], ['24', 'bays'], ['1.9–2.5M lb', 'ice by plant, approx.']],
     sources: ['sts-ice', 'nureg-1150', 'b-54', 'sandia-overview'],
     view: { az: 21, el: 15, dist: 'fit', target: [0, 26.5, 0] },
     callouts: [
       ['iceBed', 'Ice bed'],
-      ['shield', 'Concrete shield building'],
-      ['vessel', 'Steel containment vessel'],
+      ['shield', 'Shield building'],
+      ['vessel', 'Steel vessel'],
       ['craneWall', 'Crane wall'],
       ['upper', 'Upper compartment'],
       ['lower', 'Lower compartment'],
-      ['person', 'Person, for scale'],
+      ['person', 'Scale figure'],
     ],
   },
   {
@@ -269,7 +268,7 @@ export const STOPS = [
       ['craneWall', 'Crane wall'],
       ['dome', 'Upper compartment'],
       ['lower', 'Lower compartment'],
-      ['iceBed', 'Ice condenser: the only path up'],
+      ['iceBed', 'Ice condenser'],
     ],
   },
   {
@@ -310,6 +309,7 @@ export const STOPS = [
   },
   {
     id: 'doors',
+    demo: 'inlet',
     title: 'Lower inlet doors',
     body: [
       'Twenty-four pairs of insulated doors in the crane wall separate the warm lower compartment from the ice. They are designed to swing open on a pressure difference of only about one pound per square foot, so even a small break opens a path into the bed.',
@@ -326,6 +326,7 @@ export const STOPS = [
   },
   {
     id: 'plenum',
+    demo: 'deck',
     title: 'Decks and refrigeration',
     body: [
       'Above the baskets, hinged intermediate deck doors and a top deck of flexible insulated blankets close off the upper plenum. Both lift under flow from below and otherwise keep warm, humid air away from the ice.',
@@ -357,8 +358,8 @@ export const STOPS = [
     sources: ['sts-ice', 'mcguire-ufsar', 'cook-bases'],
     view: { az: 25, el: 12, dist: 'fit', target: [0, 26.5, 0] },
     callouts: [
-      ['lower', 'Break in a coolant loop'],
-      ['iceBed', 'Condensing in the ice bed'],
+      ['breakPoint', 'Break in a coolant loop'],
+      ['iceBed', 'Condensation'],
       ['upper', 'Upper compartment'],
     ],
   },
@@ -368,18 +369,18 @@ export const STOPS = [
     body: [
       'The ice handles the first surge. For the longer term, spray headers under the dome cool the upper compartment, drawing first on a storage tank outside and then on water recirculated from the sump, where meltwater and spilled coolant collect.',
       'Air return fans start after a delay and push upper-compartment air back down so it passes through the ice again. Hydrogen igniters, added after the Three Mile Island accident, burn off hydrogen in small amounts before it can build up in the smaller building.',
-      'Show the sprays and the air return path to watch both at work. Like the pipe-break sequence, this is a schematic, not a simulation.',
+      'The spray and air paths are schematic. Timing is compressed.',
     ],
     cooling: true,
     figures: [['≈ 5–10 min', 'fan start delay, by plant'], ['2', 'air return fans']],
     sources: ['wtsm-spray', 'wtsm-eccs', 'wbn2-ts', 'mcguire-bases'],
     view: { az: -14, el: 33, dist: 'fit', target: [0, 24, 0] },
     callouts: [
-      ['spray', 'Containment spray headers'],
+      ['spray', 'Spray headers'],
       ['igniter', 'Hydrogen igniter'],
       ['airFan', 'Air return fan'],
       ['sump', 'Containment sump'],
-      ['rwst', 'Refuelling water storage tank'],
+      ['rwst', 'Water storage tank'],
     ],
   },
   {
@@ -395,9 +396,9 @@ export const STOPS = [
     callouts: [
       ['topDeck', 'Top deck over the ice'],
       ['crane', 'Polar crane'],
-      ['steamGen', 'Steam generator enclosure'],
+      ['sgEnclosure', 'Steam generator enclosure'],
       ['refuel', 'Refuelling machine'],
-      ['glycolRiser', 'Glycol lines from the chillers'],
+      ['glycolRiser', 'Glycol lines'],
       ['valveRoom', 'Main steam valve room'],
     ],
   },
@@ -411,6 +412,20 @@ export const STOPS = [
 export const STEP_STARTS = [0, 1.4, 2.8, 5.6, PERIOD];
 export const STEP_SEEK = [0.3, 1.7, 3.6, 6.2, PERIOD + 0.6];
 export const SEQUENCE_LENGTH = 12;
+
+// Most label anchors share their part key. Compartment labels describe
+// spaces and deliberately have no selection target.
+export const LABEL_PARTS = {
+  iceBed: 'basket', deck: 'divider', hotLeg: 'rcsPipe', sgEnclosure: 'enclosure',
+  crane: 'polarCrane', glycolRiser: 'glycol',
+  breakPoint: 'rcsPipe',
+};
+
+export const VIEW_LABELS = {
+  front: [['crane', 'Polar crane'], ['iceBed', 'Ice baskets'], ['steamGen', 'Steam generator'], ['reactor', 'Reactor vessel'], ['rwst', 'Water storage tank']],
+  above: [['shield', 'Shield building'], ['crane', 'Polar crane'], ['topDeck', 'Top deck'], ['crdm', 'Control rod drives'], ['rwst', 'Water storage tank']],
+  exterior: [['stack', 'Vent stack'], ['hatch', 'Equipment hatch'], ['glycolRiser', 'Glycol lines'], ['chiller', 'Glycol chillers'], ['rwst', 'Water storage tank'], ['valveRoom', 'Steam valve room']],
+};
 
 /** One or two sentences for every identifiable part, keyed as in plant.js PARTS. */
 export const PART_INFO = {

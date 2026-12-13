@@ -34,7 +34,9 @@ Every time the page is opened it first shows the advisory above on a card, which
 
 ### Take the tour
 
-Nine stops fly the camera to authored views, each with a short explanation and labelled callouts: the overview, the two compartments, the reactor coolant system, the ice bed, the lower inlet doors, the decks and refrigeration, the pipe-break sequence, long-term cooling, and the trade-offs of the design.
+Use **Guided tour** to jump to any of the nine stops, or **Next stop** to follow them in order. Dragging during a camera move takes control immediately. If the device requests reduced motion, camera changes and door close-ups are instant.
+
+Choose **Front**, **Above** or **Exterior** to change the angle without losing your place. **Tour view** returns to the current stop. On larger screens, **Labels** toggles the callouts. Select a part name on the model to open its description.
 
 | | |
 | --- | --- |
@@ -43,11 +45,22 @@ Nine stops fly the camera to authored views, each with a short explanation and l
 | ![Lower inlet doors and turning vanes, with a figure for scale](screenshots/04-lower-inlet-doors.png) | ![The upper plenum: air handling units, glycol headers and the bridge crane](screenshots/05-upper-plenum.png) |
 | Lower inlet doors and turning vanes. The figure is 1.8 m tall. | The upper plenum: air handling units, glycol headers, the bridge crane. |
 
+### Watch the doors move
+
+At stop 5, choose **Open inlet doors** to see the leaves swing. At stop 6, choose **Open deck doors** to see the intermediate doors and the top blankets lift in turn. Choose **Close** on the same control to reverse the movement.
+
+<details>
+<summary>Watch the animated preview of stops 5 and 6</summary>
+
+![The inlet doors swing open and shut, then the deck doors lift and settle](screenshots/door-motion.webp)
+
+</details>
+
 ### Play the pipe-break sequence
 
 An illustrative run of the first moments of a loss-of-coolant accident. Steam floods the lower compartment, pushes the lower inlet doors open, rises through the ice and condenses, and what is left lifts the deck doors into the upper compartment. Meltwater pools on the floor below as it runs.
 
-You can play and pause it, drag the slider to any moment, or click a step to jump there. Pausing gives a still that is refined like any other.
+Choose a playback speed from 0.25× to 2×. Scrubbing pauses on the chosen frame. Select a numbered step to jump to it. At the end of the 12-second illustration the view holds for inspection, and **Replay** starts it again. The colours distinguish steam, cooled flow and falling water.
 
 ![The pipe-break sequence paused part-way, with steam in the ice bed and meltwater on the floor](screenshots/06-pipe-break-sequence.png)
 
@@ -67,7 +80,7 @@ Click or tap a part, or hover to see its name. The part is highlighted and a pan
 
 ### Peel the layers
 
-**Layers** switches off the shield building, the steel vessel, the interior concrete, the ice baskets, the ice condenser structure, the polar crane or the outdoor equipment. A hidden layer leaves the picture, the shadows and picking together, so whatever was behind it can be clicked. The same panel lists every part by name.
+**Layers** lets you hide the shield building, steel vessel, interior concrete, ice baskets, ice condenser structure, polar crane and outdoor equipment. Hiding a layer removes its shadows and makes the parts behind it selectable. Use **Show all** to restore every layer. Search the parts list by name to inspect an item, even if its layer was hidden.
 
 ![The shield building, steel vessel and ice baskets switched off](screenshots/09-layers.png)
 
@@ -84,18 +97,20 @@ A selected part also shows through whatever is in front of it. Here the reactor 
 | Orbit | Drag, or arrow keys |
 | Zoom | Scroll or pinch, or `+` `-` |
 | Pan | Right-drag, Shift-drag, or two fingers |
-| Reset camera | `R`, or **Reset view** |
+| Reset camera | `R`, **Reset view** or **Tour view** |
+| Camera presets | **Front**, **Above**, **Exterior** |
 | Identify a part | Click or tap it; `Esc` or **Close** clears it |
 | Layers and parts list | **Layers**, or `L` |
 | Sources and advisory | **Sources**, or `S` |
-| Tour stops | The arrows and dots on the card, or `[` `]` |
+| Tour stops | **Guided tour**, progress segments, arrow buttons or `[` `]` |
+| Inlet and deck doors | The door button or `Space` at stops 5 and 6 |
 | Pipe-break sequence | **Play sequence** / **Pause**, or `Space`; drag the slider; click a step |
 | Sprays and air return | The button on the long-term cooling stop, or `Space` there |
 | Controls help | `?` button, or `H` |
 | Performance readout | `G` |
 | Higher-quality still | **Still** (full resolution, 160 accumulated samples while the camera rests) |
 
-The layout adapts to a phone: the card moves to the bottom, callouts are dropped, and a tap selects a part.
+On a phone in portrait, the tour moves below the model. Scroll the text to see figures and sources or collapse it for a larger view. Tap the model to identify a part. The labels step aside on small screens.
 
 <img src="screenshots/12-phone.png" alt="The phone layout" width="260">
 
@@ -115,7 +130,7 @@ A representative Westinghouse-style ice condenser containment, built as a layere
 - 20 of the 24 bays (four are removed by the front cut), with 81 perforated baskets in each.
 - Lattice frames with radial straps and support columns, the lower support structure, turning vanes, jointed insulated wall panels, the floor slab and its drains.
 - 40 lower inlet door leaves in framed openings, intermediate deck doors and top deck blanket panels, all hinged and animated.
-- Air handling units in the upper plenum with glycol ring headers and branch lines, and the bridge crane on its circular rails.
+- Air handling units with fan blades in the exposed bays, glycol headers and branch lines, and the bridge crane on its circular rails.
 
 **Reactor systems**
 
@@ -123,11 +138,11 @@ A representative Westinghouse-style ice condenser containment, built as a layere
 - Four steam generators in their enclosures, four reactor coolant pumps, hot, cold and crossover legs.
 - Pressurizer with surge line, pressurizer relief tank, four cold-leg accumulators.
 - Main steam lines (routing simplified), containment sump, two air return fans, hydrogen igniters and recombiners.
-- Polar crane with operator's cab, and the refuelling machine over the cavity.
+- Polar crane with stiffened girders, operator’s cab, hoist drum and hook, and the refuelling machine over the cavity.
 
 **Outdoors**
 
-- Refuelling water storage tank with its supply line.
+- Refuelling water storage tank with its supply line, ladder and roof rail.
 - Glycol chiller packages, with supply and return lines climbing the shield building to the plenum.
 - Two main steam valve rooms where the rear steam lines leave the building.
 
@@ -135,7 +150,7 @@ A representative Westinghouse-style ice condenser containment, built as a layere
 
 - Five figures 1.8 m tall: on the ground, by the tank, on the ice condenser floor, on the operating deck and on the polar crane.
 
-About 401,000 triangles with the baskets at their finest level of detail, and about 252,000 from the overview distance, where each basket is drawn as a five-sided prism.
+The scene uses 403,196 triangles at the finest basket detail and 254,156 at the coarsest. Basket detail depends on projected size, so one view can use different levels on different displays.
 
 ![Looking down into the building from above](screenshots/11-from-above.png)
 
@@ -149,6 +164,7 @@ There are no binary model or texture assets. The code below is the model source.
 | `src/geometry.js` | Mesh builder: lathed profiles with wall thickness and capped section faces, annular sectors, filleted tubes, prisms, cylinders. |
 | `src/content.js` | Tour text, figures, camera stops, callouts, part descriptions, layer definitions, the reference list and the advisory. |
 | `src/flow.js` | Authored particle paths for the pipe-break sequence and the long-term cooling view. |
+| `src/tour.js` | Camera presets, flight interpolation, door poses and label spacing. |
 | `src/shaders.js` | GLSL: PBR shading, procedural concrete, steel plate, panel, perforated-basket and section-hatch surfaces, studio environment, tone mapping. |
 | `src/renderer.js` | WebGL 2 renderer: shadow maps, MSAA HDR target, progressive accumulation, layer hiding, part picking, the see-through highlight, GPU timing. |
 | `src/main.js` | Loading, camera, input, UI, the frame loop and its performance budget. |
@@ -190,7 +206,7 @@ The page is built to leave the GPU alone whenever it can:
 - **GPU-time budget.** Where the browser reports real GPU time (`EXT_disjoint_timer_query_webgl2`, in Chrome and Edge on desktop), moving frames are held to about 6 ms by lowering the resolution further, down to 50%. Elsewhere the same control reacts to late frames instead.
 - **Baskets by distance.** A basket is fourteen-sided up close, eight-sided at mid range and five-sided from the overview, where it is two or three pixels wide. They are also back-face culled.
 - **Paced refinement.** The refinement samples, each of which redraws five shadow maps, are spread to about 30 a second.
-- **Pausing the sequence** stops the frame loop like any other still.
+- **Pausing the sequence** stops particle generation and uploads. After the still has settled the frame loop stops. Hidden layers skip whole draw calls when a batch has no visible parts.
 - **Resolution ceiling.** The canvas is limited to about 3.7 million pixels, the equivalent of 2560 × 1440 (8.3 million, or 3840 × 2160, with **Still** on), whatever the display.
 
 These limits are constants at the top of `src/main.js`.
@@ -207,7 +223,7 @@ __ice.bench()
 node --test "tests/*.test.mjs"
 ```
 
-Needs Node 22 or later and nothing else. The 20 tests build the model and check that every mesh is well formed, every vertex belongs to a described part, culled parts are wound outwards, the triangle budget holds, animation particles stay finite and inside the building, layers name real parts, every tour stop cites references that this README also links, and the tour copy, the page and the shaders agree with the code. They do not open a browser, so they cannot catch a shader that fails to compile, and they do not check that the reference links still resolve. GitHub Actions runs them on every pull request that touches the model, the page or the tests.
+The 25 tests require Node 22 or later and use no packages. They check geometry, triangle budgets, particle data, camera paths, door motion, label spacing, layer membership and the links between the tour, references, page and shaders. GitHub Actions runs them on pull requests that touch the model, page or tests. Browser rendering and external reference availability require separate checks.
 
 ## Accuracy notes
 
@@ -281,6 +297,4 @@ Further reading, not used for any figure: ["Maintaining Nuclear Plant Ice Conden
 
 ## About the screenshots
 
-The screenshots predate the **Sources** button, so the toolbar in them has four buttons instead of five.
-
-Captured from the running page at 1280 × 720 (the phone layout at 390 × 844) after refinement to 40 samples, with the shadow-map sizes a dedicated GPU gets. They were rendered on a software rasterizer with MSAA off, so their anti-aliasing comes from the 40 samples alone. The long-term cooling view is a moving picture; one instant of it was frozen and refined for the capture.
+The gallery shows the running WebGL page in Chrome at 1440 × 900 and a 390 × 844 phone viewport. The stills settled to 40 samples. The spray and air return view was captured during playback. The animated preview uses frames from the door controls sampled at 20 frames per second. The close-ups, colours and effects are illustrative.

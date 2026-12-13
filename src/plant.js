@@ -49,34 +49,34 @@ const isExposed = (k) => (k >= 7 && k <= 9) || (k >= 14 && k <= 16);
 
 /** Physically-based material table. Colours are sRGB hex; `cut` is the section-face colour. */
 export const MATERIALS = {
-  ground: { base: '#3b3f45', rough: 0.62, type: 5, shadow: false },
-  shield: { base: '#8f8b83', cut: '#d6d0c3', rough: 0.9, type: 2 },
-  concrete: { base: '#86837d', cut: '#d6d0c3', rough: 0.88, type: 1 },
-  vessel: { base: '#2c3a47', cut: '#9fb4c4', rough: 0.42, coat: 0.55, type: 6 },
+  ground: { base: '#162634', rough: 0.9, type: 5, shadow: false },
+  shield: { base: '#8a9095', cut: '#cbd7dc', rough: 0.9, type: 2 },
+  concrete: { base: '#7e858b', cut: '#cbd7dc', rough: 0.88, type: 1 },
+  vessel: { base: '#264661', cut: '#90bbcd', rough: 0.42, coat: 0.55, type: 6 },
   hatch: { base: '#2c3a47', rough: 0.42, coat: 0.55 },
   stainless: { base: '#c9cdd1', rough: 0.3, metal: 1 },
   pipe: { base: '#d3d6d8', rough: 0.22, metal: 1 },
   sg: { base: '#b9bfc5', rough: 0.4, metal: 1 },
   motor: { base: '#23282e', rough: 0.45, coat: 0.5 },
-  tank: { base: '#c6cacd', rough: 0.4, coat: 0.6 },
+  tank: { base: '#a1b6c2', rough: 0.4, coat: 0.6, type: 8 },
   struct: { base: '#7d858c', rough: 0.52, metal: 0.85 },
-  lattice: { base: '#99a2a9', rough: 0.48, metal: 0.9 },
+  lattice: { base: '#637d8e', rough: 0.42, metal: 0.7 },
   vane: { base: '#a9b3bb', rough: 0.55, metal: 0.25 },
   frame: { base: '#30363c', rough: 0.5, metal: 0.6 },
   panel: { base: '#c9d1d8', rough: 0.7, type: 7 },
-  door: { base: '#dfe4e8', rough: 0.5, coat: 0.25 },
+  door: { base: '#afc6d3', rough: 0.5, coat: 0.25, type: 9 },
   deckDoor: { base: '#bcc6cf', rough: 0.72 },
   blanket: { base: '#a9b5bf', rough: 0.85 },
-  basket: { base: '#cfe4f5', rough: 0.5, type: 3, emis: [0.012, 0.034, 0.06] },
+  basket: { base: '#9ae7ff', rough: 0.5, type: 3, emis: [0.025, 0.14, 0.225] },
   ahu: { base: '#9fabb5', rough: 0.42, metal: 0.7 },
   glycol: { base: '#17a398', rough: 0.35, coat: 0.6 },
-  crane: { base: '#c79a1e', rough: 0.45, coat: 0.5 },
+  crane: { base: '#da8619', rough: 0.45, coat: 0.5 },
   dark: { base: '#15181b', rough: 0.75 },
   lagging: { base: '#c4c0b6', rough: 0.5, metal: 0.5 },
   person: { base: '#e56a1f', rough: 0.8 },
   helmet: { base: '#f2f2ee', rough: 0.4, coat: 0.4 },
   glow: { base: '#3a2a1a', rough: 0.5, emis: [1.5, 0.5, 0.1] },
-  water: { base: '#2f6f9c', rough: 0.06, coat: 0.9, shadow: false },
+  water: { base: '#0d688e', rough: 0.1, coat: 0.9, type: 4, shadow: false },
 };
 
 /**
@@ -133,6 +133,8 @@ export const PARTS = [
 ];
 export const PART_ID = Object.fromEntries(PARTS.map(([key], i) => [key, i]));
 
+export const BREAK_ORIGIN = { r: 6.4, a: 40 * DEG, y: 6.4 };
+
 /** Named points used for callouts and camera targets. */
 export const ANCHORS = {
   centre: [0, 26, 0],
@@ -149,7 +151,8 @@ export const ANCHORS = {
   vessel: polar(17.5, 68 * DEG, 27),
   shield: polar(20.1, 84 * DEG, 20),
   reactor: [0, 11.5, 2.2],
-  steamGen: polar(7.5, 135 * DEG, 25),
+  steamGen: polar(7.5, -45 * DEG, 17.4),
+  breakPoint: polar(BREAK_ORIGIN.r, BREAK_ORIGIN.a, BREAK_ORIGIN.y),
   upper: [0, 30, 6],
   lower: polar(9.5, 8 * DEG, 6),
   deck: polar(8, -25 * DEG, 15),
@@ -174,6 +177,8 @@ export const ANCHORS = {
   glycolRiser: polar(20.75, 119 * DEG, 22),
   valveRoom: polar(24.2, 137.5 * DEG, 11.2),
   hatchPlatform: polar(25.5, 176 * DEG, 16.2),
+  hatch: polar(21.6, 180 * DEG, 19),
+  stack: polar(21.05, 208 * DEG, 40),
 };
 
 export function createPlant() {
@@ -247,6 +252,7 @@ export function createPlant() {
       for (let a = 70; a <= 290; a += 10) {
         const p = polar(rr, a * DEG, yy);
         g('struct').cyl(p, polar(rr + 0.42 * Math.cos(ph * DEG), a * DEG, yy + 0.42 * Math.sin(ph * DEG)), 0.025, { seg: 6 });
+        g('glycol').cyl(p, polar(rr, a * DEG, yy - 0.24), 0.055, { seg: 6, r1: 0.105 });
       }
     }
   }
@@ -351,6 +357,10 @@ export function createPlant() {
     g('frame').at(base, (b) => {
       b.annularSector(1.7, 1.92, 11.6, 11.85, 0, TAU, { step: 6 * DEG });
       b.annularSector(2.2, 2.4, 20.2, 20.45, 0, TAU, { step: 6 * DEG });
+      for (let i = 0; i < 16; i++) {
+        const a = i * TAU / 16;
+        b.cyl(polar(1.81, a, 11.84), polar(1.81, a, 11.96), 0.065, { seg: 6 });
+      }
       for (const [x, z] of [[1.15, 1.15], [-1.15, 1.15], [1.15, -1.15], [-1.15, -1.15]]) {
         b.cyl([x, 0, z], [x, 6.6, z], 0.17, { seg: 10 });
       }
@@ -360,6 +370,11 @@ export function createPlant() {
       b.cyl([0, 18.6, 2.1], [0, 18.6, 2.75], 0.3, { seg: 14 });
       b.cyl([1.55, 9.4, 0], [1.95, 9.4, 0], 0.32, { seg: 14 });
     });
+    g('stainless').at(base, (b) => {
+      b.cyl([0, 18.6, 2.66], [0, 18.6, 2.8], 0.44, { seg: 20 });
+      b.cyl([1.91, 9.4, 0], [2.04, 9.4, 0], 0.42, { seg: 20 });
+    });
+    g('dark').at(base, (b) => b.cyl([0, 18.6, 2.79], [0, 18.6, 2.815], 0.24, { seg: 16 }));
     // Concrete enclosure above the deck, opened towards the viewer.
     part('enclosure');
     g('concrete').at(base, (b) => {
@@ -450,6 +465,7 @@ export function createPlant() {
       g('frame').at(base, (b) => {
         b.annularSector(1.2, 1.3, 0, 1.9, 0, TAU, { step: 10 * DEG });
         b.cyl([0, 8.4, 0], [0, 9.0, 0], 0.12, { seg: 10 });
+        for (const y of [2.65, 6.85]) b.cyl([0, y, 0], [0, y + 0.09, 0], 1.48, { seg: 32, caps: false });
       });
     }
 
@@ -495,6 +511,15 @@ export function createPlant() {
       part('topDeck');
       st.at(rotY(a), (b) => b.box(0, 34.33, 15.1, 0.2, 0.3, 4.4));
     };
+    // Continuous hoops across adjoining bays avoid pairs of coincident end
+    // caps. A chord of 4.17 degrees deviates by at most 12 mm at this radius.
+    part('latticeFrame');
+    for (let l = 1; l <= 7; l++) {
+      const y = 15 + 1.83 * l;
+      for (const r of [13.42, 14.65, 15.8, 17.0]) {
+        for (const a of [-150 * DEG, CI]) lat.annularSector(r - 0.03, r + 0.03, y - 0.05, y + 0.05, a, a + 10 * D.bay, { step: D.bay / 3 });
+      }
+    }
     for (const k of BAYS) {
       const a0 = bayA0(k), a1 = a0 + D.bay, mid = bayMid(k);
       boundary(a0);
@@ -526,7 +551,13 @@ export function createPlant() {
       part('latticeFrame');
       for (let l = 1; l <= 7; l++) {
         const y = 15 + 1.83 * l;
-        for (const r of [13.42, 14.65, 15.8, 17.0]) lat.annularSector(r - 0.03, r + 0.03, y - 0.05, y + 0.05, a0, a1);
+        if (isExposed(k)) {
+          // Splice plates and fasteners on the exposed ends of the frame.
+          st.at(polarFrame(17.06, a0, y), (b) => b.box(0, 0, 0, 0.25, 0.24, 0.045));
+          g('frame').at(polarFrame(17.09, a0, y), (b) => {
+            for (const x of [-0.07, 0.07]) b.box(x, 0, 0, 0.045, 0.045, 0.04);
+          });
+        }
         // Radial straps in the gaps after every third column of baskets.
         for (const j of [3, 6]) lat.at(rotY(a0 + D.bay * (0.02 + (0.96 * j) / 9)), (b) => b.box(0, y, 15.2, 0.036, 0.08, 3.6));
       }
@@ -588,6 +619,20 @@ export function createPlant() {
         b.box(0, 32.4, 0, 1.83, 0.05, 2.38);
       });
       g('dark').at(polarFrame(15.0, mid, 0), (b) => b.cyl([0, 32.9, 1.3], [0, 32.9, 1.335], 0.29, { seg: 20 }));
+      if (isExposed(k)) {
+        st.at(polarFrame(15.0, mid, 32.9), (b) => {
+          b.cyl([0, 0, 1.33], [0, 0, 1.39], 0.074, { seg: 10 });
+          for (let i = 0; i < 8; i++) b.at(rotZ(i * TAU / 8), (blade) => {
+            blade.flatQuad([-0.035, 0.05, 1.345], [0.025, 0.05, 1.37], [0.11, 0.25, 1.36], [0, 0.27, 1.342]);
+          });
+        });
+        // Clips and couplings where the branches join the unit.
+        for (const side of [-1, 1]) {
+          const a = mid + side * 2.5 * DEG, r = side > 0 ? 16.72 : 16.46;
+          st.cyl(polar(r, a, 33.50), polar(r, a, 33.64), 0.08, { seg: 8 });
+          g('frame').at(polarFrame(16.6, mid + side * 4.8 * DEG, 0), (b) => b.box(0, 34.12, 0, 0.08, 0.12, 0.5));
+        }
+      }
 
       // Lower inlet door frame set into the crane wall opening.
       part('lowerDoor');
@@ -706,6 +751,8 @@ export function createPlant() {
     st.annularSector(12.22, 12.58, D.yCraneTop, D.yCraneTop + 0.22, CI, TAU - CI);
     for (const z of [1.75, -1.75]) {
       cr.box(0, 35.85, z, 24.0, 1.5, 0.75);
+      for (const y of [35.14, 36.54]) cr.box(0, y, z, 24.0, 0.11, 0.92);
+      for (let x = -11.8; x < 12; x += 2.36) cr.box(x, 35.85, z, 0.095, 1.34, 0.88);
       st.box(0, 36.64, z, 23.6, 0.08, 0.16); // trolley rail
     }
     for (const x of [12.1, -12.1]) {
@@ -714,10 +761,18 @@ export function createPlant() {
     }
     cr.box(4.0, 37.0, 0, 3.2, 0.62, 3.9);
     st.cyl([2.9, 37.72, 0], [5.1, 37.72, 0], 0.42, { seg: 20 });
+    for (const x of [2.95, 3.95, 5.05]) g('frame').cyl([x - 0.045, 37.72, 0], [x + 0.045, 37.72, 0], 0.49, { seg: 16 });
+    for (const x of [-10.7, 10.7]) {
+      g('dark').box(x, 35.85, 2.14, 1.76, 0.55, 0.05);
+      for (let i = -1; i <= 1; i++) {
+        cr.at(chain(translate(x + i * 0.5, 35.85, 2.175), rotZ(-0.52)), (b) => b.box(0, 0, 0, 0.22, 0.53, 0.02));
+      }
+    }
     g('motor').box(4.0, 37.6, 1.3, 1.5, 0.6, 0.7);
     for (const z of [0.22, -0.22]) g('dark').cyl([4.0, 31.6, z], [4.0, 37.5, z], 0.03, { seg: 6 });
     cr.box(4.0, 31.2, 0, 0.7, 0.85, 0.75);
     st.cyl([4.0, 30.35, 0], [4.0, 30.8, 0], 0.09, { seg: 8 });
+    st.tube([[4, 30.45, 0], [3.7, 30.18, 0], [3.8, 29.84, 0], [4.19, 29.84, 0], [4.27, 30.1, 0]], 0.075, { seg: 8, bend: 0.16 });
     // Walkway handrail along one girder.
     for (let x = -11; x <= 11; x += 2) st.cyl([x, 36.6, 2.2], [x, 37.6, 2.2], 0.025, { seg: 6 });
     st.cyl([-11, 37.6, 2.2], [11, 37.6, 2.2], 0.025, { seg: 6 });
@@ -751,17 +806,40 @@ export function createPlant() {
   function person(frame) {
     part('person');
     g('person').at(frame, (b) => {
-      for (const x of [-0.09, 0.09]) b.cyl([x, 0, 0], [x, 0.88, 0], 0.075, { seg: 8 });
-      b.box(0, 1.16, 0, 0.42, 0.6, 0.22);
-      for (const x of [-0.26, 0.26]) b.cyl([x, 1.42, 0], [x * 1.1, 0.84, 0.03], 0.05, { seg: 6 });
-      b.cyl([0, 1.44, 0], [0, 1.55, 0], 0.05, { seg: 6 });
+      // Tapered overalls, a relaxed stance and a slight bend at each elbow.
+      b.at(scale(1, 1, 0.63), (torso) => torso.lathe([
+        [0, 0.83], [0.19, 0.85], [0.18, 1.06], [0.21, 1.35],
+        [0.19, 1.42], [0.09, 1.49], [0, 1.49],
+      ], 0, TAU, { step: 30 * DEG }));
+      for (const s of [-1, 1]) {
+        const knee = [s * 0.105, 0.51, 0.022 + s * 0.035];
+        b.cyl([s * 0.085, 0.9, 0], knee, 0.099, { r1: 0.082, seg: 8 });
+        b.cyl(knee, [s * 0.13, 0.13, s * 0.065], 0.083, { r1: 0.072, seg: 8 });
+        b.cyl([s * 0.175, 1.38, 0], [s * 0.255, 1.13, -0.03], 0.083, { r1: 0.066, seg: 8 });
+        b.cyl([s * 0.255, 1.15, -0.03], [s * 0.27, 0.92, 0.07], 0.066, { r1: 0.05, seg: 8 });
+      }
+    });
+    g('motor').at(frame, (b) => {
+      for (const s of [-1, 1]) {
+        b.box(s * 0.13, 0.067, s * 0.065 + 0.04, 0.15, 0.13, 0.255);
+        b.cyl([s * 0.13, 0.13, s * 0.065], [s * 0.13, 0.18, s * 0.065], 0.08, { seg: 8 });
+        b.cyl([s * 0.27, 0.94, 0.065], [s * 0.26, 0.82, 0.105], 0.054, { seg: 8 });
+      }
+      b.cyl([0, 1.43, 0], [0, 1.56, 0], 0.074, { seg: 8 });
       const head = [[0, 1.52]];
       for (let t = -75; t <= 75; t += 25) head.push([0.105 * Math.cos(t * DEG), 1.63 + 0.105 * Math.sin(t * DEG)]);
       head.push([0, 1.735]);
       b.lathe(head, 0, TAU, { step: 36 * DEG });
     });
     g('helmet').at(frame, (b) => {
-      b.lathe([[0, 1.66], [0.135, 1.66], [0.13, 1.7], [0.1, 1.76], [0.05, 1.79], [0, 1.795]], 0, TAU, { step: 36 * DEG });
+      b.lathe([[0, 1.66], [0.145, 1.66], [0.145, 1.685], [0.123, 1.69], [0.103, 1.76], [0.05, 1.79], [0, 1.795]], 0, TAU, { step: 30 * DEG });
+      b.at(scale(1, 1, 0.65), (band) => {
+        for (const y of [0.99, 1.1]) band.cyl([0, y, 0], [0, y + 0.045, 0], 0.196, { seg: 12, caps: false });
+      });
+      for (const s of [-1, 1]) {
+        b.cyl([s * 0.12, 0.26, s * 0.05], [s * 0.12, 0.307, s * 0.05], 0.09, { seg: 8, caps: false });
+        for (const face of [-1, 1]) b.box(s * 0.1, 1.272, face * 0.111, 0.046, 0.324, 0.02);
+      }
     });
   }
 
@@ -826,6 +904,8 @@ export function createPlant() {
     part('polarCrane');
     g('crane').box(-8.5, 34.15, 2.95, 2.0, 1.7, 1.6);
     g('dark').box(-8.5, 34.4, 3.76, 1.7, 0.7, 0.02);
+    for (const x of [-8.83, -8.17]) g('crane').box(x, 34.4, 3.79, 0.06, 0.7, 0.04);
+    for (const x of [-9.51, -7.49]) g('dark').box(x, 34.4, 2.95, 0.03, 0.7, 1.25);
 
     // Hydrogen igniters on the crane wall, in the upper and lower compartments.
     for (const a of [40, 70, 100, 130, 160]) for (const s of [-1, 1]) igniter(polarFrame(11.99, s * a * DEG, 28));
@@ -876,6 +956,17 @@ export function createPlant() {
     g('struct').at(tank, (b) => {
       for (const y of [2.8, 6.9]) b.annularSector(4.5, 4.56, y, y + 0.12, 0, TAU, { step: 6 * DEG });
       b.annularSector(4.42, 4.6, 10.9, 11.05, 0, TAU, { step: 6 * DEG });
+      b.cyl([0, 12.1, 0], [0, 12.55, 0], 0.42, { seg: 16 });
+      for (const x of [-0.34, 0.34]) b.box(x, 5.5, 4.75, 0.07, 13.4, 0.07);
+      for (let y = -0.8; y < 11.2; y += 0.44) b.box(0, y, 4.75, 0.66, 0.042, 0.05);
+      for (const y of [0, 3, 6, 9, 11]) b.box(0, y, 4.59, 0.75, 0.07, 0.38);
+    });
+    g('crane').at(tank, (b) => {
+      for (let i = 0; i <= 14; i++) {
+        const a = (6 + i * 348 / 14) * DEG;
+        b.cyl(polar(4.4, a, 11.0), polar(4.4, a, 12.1), 0.032, { seg: 5, caps: false });
+      }
+      for (const y of [11.57, 12.1]) b.torusArc(4.4, 0.035, y, 6 * DEG, 354 * DEG, { seg: 5, step: 8 * DEG });
     });
     g('pipe').tube([polar(25.1, 100 * DEG, 0.45), polar(20.2, 100 * DEG, 0.45)], 0.22, { seg: 12 });
     g('frame').at(polarFrame(23.6, 100 * DEG, -1.5), (b) => b.box(0, 0.86, 0, 0.5, 1.72, 0.3));

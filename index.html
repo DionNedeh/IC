@@ -7,52 +7,90 @@
   <meta name="theme-color" content="#0b0d10" />
   <title>Ice Condenser Containment — an interactive cutaway</title>
   <meta name="description" content="An interactive 3D cutaway of a nuclear power plant ice condenser containment: the ice bed, lower inlet doors, deck doors and refrigeration, and how they respond to a pipe break." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 1 22 7v10l-10 6-10-6V7z' fill='%236ce0ee'/%3E%3Cpath d='M2 7l10 6 10-6M12 13v10' stroke='%23091721' stroke-width='2' fill='none'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
+  <svg class="sprites" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-system" viewBox="0 0 24 24"><path d="M12 2 21 7v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5"/></symbol>
+    <symbol id="i-labels" viewBox="0 0 24 24"><path d="m3 3 9 .3L22 13l-9 9-9.7-10zM9 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6C8 3 5 4 2 4.5v15c4-1 7-1 10 1.5 3-2.5 6-2.5 10-1.5v-15C19 4 16 3 12 6v15"/></symbol>
+    <symbol id="i-still" viewBox="0 0 24 24"><path d="M8 5h8l2 3h3v12H3V8h3zM15.5 13a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0"/></symbol>
+    <symbol id="i-help" viewBox="0 0 24 24"><path d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M9 9a3 3 0 1 1 4.3 2.8C12 12.5 12 13 12 14M12 17h.01"/></symbol>
+    <symbol id="i-tour" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.2M3 12h.2M3 18h.2"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-prev" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M4 12h16M12 4v16"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+    <symbol id="i-reset" viewBox="0 0 24 24"><path d="M3.5 4v6h6m-6 0A8.5 8.5 0 1 1 5 17"/></symbol>
+    <symbol id="i-front" viewBox="0 0 24 24"><path d="M5 21V10a7 7 0 1 1 14 0v11zM2 21h20M5 10h14M9 10v11m6-11v11"/></symbol>
+    <symbol id="i-above" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 3v5m0 8v5m4-9h5M3 12h5"/></symbol>
+    <symbol id="i-exterior" viewBox="0 0 24 24"><path d="M5 19v-8a7 7 0 1 1 14 0v8c-4 2-10 2-14 0ZM5 11c4 2 10 2 14 0"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M16.5 10a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M15 15l6 6"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><path d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M12 11v5m0-9v.5"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5v14h2V5zm8 0v14h2V5z"/></symbol>
+  </svg>
+
+  <main id="explorer" inert>
   <canvas id="view" aria-label="3D cutaway model of an ice condenser containment. Drag to orbit, scroll to zoom, click a part to identify it." tabindex="0"></canvas>
-
-  <div id="callouts" aria-hidden="true"></div>
-
+  <div id="callouts" role="group" aria-label="Model labels"></div>
   <header class="brand">
-    <span class="brand-mark" aria-hidden="true"></span>
-    <span class="brand-text">Ice Condenser <span class="wide">Containment</span><small>Interactive cutaway</small></span>
+    <svg class="brand-mark" viewBox="0 0 40 44" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20 2 37 12v20L20 42 3 32V12z"/><path d="M9 29V18a11 11 0 0 1 22 0v11L20 35zM9 19l11 6 11-6M20 25v10M14.5 22v10m11-10v10"/><path d="m9 19 11-6 11 6" opacity=".55"/></svg>
+    <div class="brand-text">Ice Condenser <span class="wide">Containment</span><small>Interactive cutaway</small></div>
   </header>
 
-  <div class="tools" role="toolbar" aria-label="View controls">
-    <button id="btn-layers" type="button" aria-expanded="false" aria-controls="model-panel" title="Show or hide layers and find a part (L)">Layers</button>
-    <button id="btn-sources" type="button" aria-expanded="false" aria-controls="sources" title="Sources and accuracy (S)">Sources</button>
-    <button id="btn-still" type="button" aria-pressed="false" title="Render a higher-quality still when the camera rests">Still</button>
-    <button id="btn-reset" type="button" title="Reset the camera (R)">Reset view</button>
-    <button id="btn-help" type="button" aria-expanded="false" aria-controls="help" title="Controls (H)" aria-label="Show controls">?</button>
+  <div class="tools" role="group" aria-label="View controls">
+    <button id="btn-layers" type="button" aria-label="Layers and parts" aria-expanded="false" aria-controls="model-panel" title="Layers and parts (L)"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg><span>Layers</span></button>
+    <button id="btn-labels" type="button" aria-label="Labels" aria-pressed="true" title="Toggle model labels"><svg class="icon" aria-hidden="true"><use href="#i-labels"/></svg><span>Labels</span></button>
+    <button id="btn-sources" type="button" aria-label="Sources" aria-expanded="false" aria-controls="sources" title="Sources and accuracy (S)"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg><span>Sources</span></button>
+    <button id="btn-still" type="button" aria-label="Still" aria-pressed="false" title="Render a higher-quality still when the camera rests"><svg class="icon" aria-hidden="true"><use href="#i-still"/></svg><span>Still</span></button>
+    <button id="btn-help" type="button" aria-expanded="false" aria-controls="help" title="Controls (H)" aria-label="Show controls"><svg class="icon" aria-hidden="true"><use href="#i-help"/></svg></button>
+  </div>
+
+  <nav id="views" class="views" aria-label="Camera views">
+    <button type="button" data-view="tour" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-system"/></svg>Tour view</button>
+    <button type="button" data-view="front" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-front"/></svg>Front</button>
+    <button type="button" data-view="above" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-above"/></svg>Above</button>
+    <button type="button" data-view="exterior" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-exterior"/></svg>Exterior</button>
+  </nav>
+  <div class="zoom" role="group" aria-label="Camera controls">
+    <button type="button" id="btn-in" aria-label="Zoom in" title="Zoom in (+)"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+    <button type="button" id="btn-out" aria-label="Zoom out" title="Zoom out (−)"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+    <button type="button" id="btn-reset" aria-label="Reset view" title="Reset view (R)"><svg class="icon" aria-hidden="true"><use href="#i-reset"/></svg></button>
   </div>
 
   <aside id="help" class="help" hidden>
-    <h2>Controls</h2>
+    <div class="panel-head"><h2>Controls</h2><button type="button" class="icon-btn close" aria-label="Close controls"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <dl>
       <dt>Orbit</dt><dd>Drag, or arrow keys</dd>
       <dt>Zoom</dt><dd>Scroll or pinch, or + / −</dd>
       <dt>Pan</dt><dd>Right-drag, Shift-drag, or two fingers</dd>
       <dt>Reset</dt><dd>R, or the Reset view button</dd>
-      <dt>Identify</dt><dd>Click or tap a part; Esc clears it</dd>
-      <dt>Layers</dt><dd>L opens the panel: peel the building apart, or pick a part by name</dd>
+      <dt>Identify</dt><dd>Pick a part or label. Esc clears it.</dd>
+      <dt>Layers</dt><dd>L opens layer visibility and part search.</dd>
       <dt>Sources</dt><dd>S lists the references and what this model does not claim</dd>
       <dt>Tour</dt><dd>[ and ] step between stops</dd>
-      <dt>Sequence</dt><dd>Space plays and pauses; drag the slider to scrub. Space also toggles the sprays on the cooling stop</dd>
+      <dt>Animation</dt><dd>Space plays or pauses the sequence and toggles the sprays or doors at their tour stops. Drag the timeline to scrub.</dd>
       <dt>Still</dt><dd>Full-resolution render with more samples while the camera rests</dd>
       <dt>Stats</dt><dd>G shows frame rate, GPU time and resolution</dd>
     </dl>
   </aside>
 
   <aside id="model-panel" class="model-panel" aria-label="Layers and parts" hidden>
-    <h2>Layers</h2>
+    <div class="panel-head"><h2>Layers</h2><button type="button" id="btn-restore" class="ghost" disabled>Show all</button><button type="button" class="icon-btn close" aria-label="Close layers"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <div id="layer-list" class="layer-list"></div>
-    <h2>Parts</h2>
+    <div class="panel-head"><h2>Parts</h2><span id="part-count" role="status"></span></div>
+    <label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="part-search" aria-label="Search parts" placeholder="Search parts" autocomplete="off" /></label>
+    <p id="no-parts" hidden>No matches. Try a shorter name.</p>
     <div id="part-list" class="part-list"></div>
   </aside>
 
   <aside id="sources" class="model-panel sources-panel" aria-label="Sources and accuracy" hidden>
-    <h2>Read this first</h2>
+    <div class="panel-head"><h2>Sources and accuracy</h2><button type="button" class="icon-btn close" aria-label="Close sources"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button></div>
     <p id="sources-advisory" class="advisory"></p>
     <h2>Sources</h2>
     <p class="sources-lead">The tour text and part descriptions draw on these public documents. Each tour stop also links the ones it leans on most.</p>
@@ -73,36 +111,39 @@
     </div>
   </div>
 
-  <section id="card" class="card" aria-live="polite">
+  <section id="card" class="card" aria-labelledby="card-title">
     <div class="card-head">
+      <button id="btn-tour" type="button" aria-expanded="false" aria-controls="tour-list" title="All tour stops"><svg class="icon" aria-hidden="true"><use href="#i-tour"/></svg>Guided tour<svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
       <span id="card-index" class="card-index">01 / 09</span>
-      <button id="btn-collapse" type="button" class="ghost" aria-expanded="true" aria-controls="card-body" aria-label="Collapse the description">Hide</button>
+      <button id="btn-collapse" type="button" class="icon-btn" aria-expanded="true" aria-controls="card-body" aria-label="Collapse the description"><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></button>
     </div>
-    <h1 id="card-title">Ice condenser containment</h1>
+    <nav id="tour-list" aria-label="All tour stops" hidden></nav>
+    <div id="dots" class="dots" role="group" aria-label="Jump to a tour stop"></div>
+    <h1 id="card-title" aria-live="polite">Ice condenser containment</h1>
     <div id="card-body" class="card-body"></div>
     <nav class="card-nav" aria-label="Tour">
-      <button id="btn-prev" type="button" aria-label="Previous stop">←</button>
-      <div id="dots" class="dots"></div>
-      <button id="btn-next" type="button" aria-label="Next stop">→</button>
+      <button id="btn-prev" type="button" aria-label="Previous stop"><svg class="icon" aria-hidden="true"><use href="#i-prev"/></svg></button>
+      <button id="btn-next" type="button"><span>Next stop</span><svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
     </nav>
   </section>
 
   <aside id="inspect" class="inspect" aria-live="polite" hidden>
     <div class="inspect-head">
       <span class="inspect-kicker">Selected part</span>
-      <button id="btn-inspect-close" type="button" class="ghost" aria-label="Clear the selection">Close</button>
+      <button id="btn-inspect-close" type="button" class="icon-btn" aria-label="Clear the selection"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
     <h2 id="inspect-name"></h2>
     <p id="inspect-text"></p>
   </aside>
 
+  </main>
   <div id="advisory" class="advisory-card" role="dialog" aria-modal="true" aria-labelledby="advisory-title" aria-describedby="advisory-text" hidden>
     <div class="advisory-inner">
-      <span class="inspect-kicker">Before you explore</span>
+      <span class="inspect-kicker"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>Before you explore</span>
       <h2 id="advisory-title">For fun and education only</h2>
       <p id="advisory-text"></p>
       <div class="advisory-actions">
-        <button id="btn-advisory-ok" type="button" class="play">I understand</button>
+        <button id="btn-advisory-ok" type="button" class="play">I understand <svg class="icon" aria-hidden="true"><use href="#i-next"/></svg></button>
         <button id="btn-advisory-sources" type="button">See the sources</button>
       </div>
     </div>
