@@ -29,6 +29,7 @@
     <symbol id="i-front" viewBox="0 0 24 24"><path d="M5 21V10a7 7 0 1 1 14 0v11zM2 21h20M5 10h14M9 10v11m6-11v11"/></symbol>
     <symbol id="i-above" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0M12 3v5m0 8v5m4-9h5M3 12h5"/></symbol>
     <symbol id="i-exterior" viewBox="0 0 24 24"><path d="M5 19v-8a7 7 0 1 1 14 0v8c-4 2-10 2-14 0ZM5 11c4 2 10 2 14 0"/></symbol>
+    <symbol id="i-locate" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M8 21H3v-5m13 5h5v-5M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><path d="M16.5 10a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M15 15l6 6"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><path d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M12 11v5m0-9v.5"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></symbol>
@@ -70,8 +71,8 @@
       <dt>Zoom</dt><dd>Scroll or pinch, or + / −</dd>
       <dt>Pan</dt><dd>Right-drag, Shift-drag, or two fingers</dd>
       <dt>Reset</dt><dd>R, or the Reset view button</dd>
-      <dt>Identify</dt><dd>Pick a part or label. Esc clears it.</dd>
-      <dt>Layers</dt><dd>L opens layer visibility and part search.</dd>
+      <dt>Identify</dt><dd>Pick a part or label. F moves the camera to it; Esc clears it.</dd>
+      <dt>Layers</dt><dd>L opens layer visibility and part search. Choosing a part goes to it.</dd>
       <dt>Sources</dt><dd>S lists the references and what this model does not claim</dd>
       <dt>Tour</dt><dd>[ and ] step between stops</dd>
       <dt>Animation</dt><dd>Space plays or pauses the sequence and toggles the sprays or doors at their tour stops. Drag the timeline to scrub.</dd>
@@ -134,6 +135,7 @@
     </div>
     <h2 id="inspect-name"></h2>
     <p id="inspect-text"></p>
+    <button id="btn-locate" type="button" title="Move the camera to this part (F)"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg>Go to this part</button>
   </aside>
 
   </main>

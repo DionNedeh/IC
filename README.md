@@ -78,9 +78,17 @@ Click or tap a part, or hover to see its name. The part is highlighted and a pan
 
 ![A steam generator selected, with its description](screenshots/08-identify-a-part.png)
 
+### Go to a part
+
+Choose a part by name in **Layers** and the camera flies to a view of it, including the parts that cannot be seen from the front: the pressurizer, the air return fans, the personnel airlock. For a part you have clicked or picked by its label, choose **Go to this part** or press `F`. **Tour view** takes you back.
+
+Of a part that occurs several times, the view shows one. Going to the meltwater moves to the end of the pipe-break sequence, because the pool exists only then.
+
+![A hydrogen igniter on the crane wall, reached from the parts list](screenshots/13-go-to-a-part.png)
+
 ### Peel the layers
 
-**Layers** lets you hide the shield building, steel vessel, interior concrete, ice baskets, ice condenser structure, polar crane and outdoor equipment. Hiding a layer removes its shadows and makes the parts behind it selectable. Use **Show all** to restore every layer. Search the parts list by name to inspect an item, even if its layer was hidden.
+**Layers** lets you hide the shield building, steel vessel, interior concrete, ice baskets, ice condenser structure, polar crane and outdoor equipment. Hiding a layer removes its shadows and makes the parts behind it selectable. Use **Show all** to restore every layer. Search the parts list by name to go straight to an item, even if its layer was hidden.
 
 ![The shield building, steel vessel and ice baskets switched off](screenshots/09-layers.png)
 
@@ -100,6 +108,7 @@ A selected part also shows through whatever is in front of it. Here the reactor 
 | Reset camera | `R`, **Reset view** or **Tour view** |
 | Camera presets | **Front**, **Above**, **Exterior** |
 | Identify a part | Click or tap it; `Esc` or **Close** clears it |
+| Go to the selected part | **Go to this part**, or `F` |
 | Layers and parts list | **Layers**, or `L` |
 | Sources and advisory | **Sources**, or `S` |
 | Tour stops | **Guided tour**, progress segments, arrow buttons or `[` `]` |
@@ -162,16 +171,16 @@ There are no binary model or texture assets. The code below is the model source.
 | --- | --- |
 | `src/plant.js` | **The model.** Dimensions, materials, the list of identifiable parts, and every piece of geometry. |
 | `src/geometry.js` | Mesh builder: lathed profiles with wall thickness and capped section faces, annular sectors, filleted tubes, prisms, cylinders. |
-| `src/content.js` | Tour text, figures, camera stops, callouts, part descriptions, layer definitions, the reference list and the advisory. |
+| `src/content.js` | Tour text, figures, camera stops, callouts, part descriptions and views, layer definitions, the reference list and the advisory. |
 | `src/flow.js` | Authored particle paths for the pipe-break sequence and the long-term cooling view. |
 | `src/tour.js` | Camera presets, flight interpolation, door poses and label spacing. |
 | `src/shaders.js` | GLSL: PBR shading, procedural concrete, steel plate, panel, perforated-basket and section-hatch surfaces, studio environment, tone mapping. |
 | `src/renderer.js` | WebGL 2 renderer: shadow maps, MSAA HDR target, progressive accumulation, layer hiding, part picking, the see-through highlight, GPU timing. |
 | `src/main.js` | Loading, camera, input, UI, the frame loop and its performance budget. |
 | `src/math.js` | Matrix and vector helpers. |
-| `tests/` | Node tests for the model and content. |
+| `tests/` | Node tests for the model and content, and the small software rasteriser (`raster.mjs`) they use to check what a camera sees. |
 
-To add a part: give it an entry in `PARTS` in `plant.js`, call `part('yourKey')` before modelling it, and add its description to `PART_INFO` in `content.js`. The tests fail if any of the three is missing.
+To add a part: give it an entry in `PARTS` in `plant.js`, call `part('yourKey')` before modelling it, and add its description to `PART_INFO` and a camera view to `PART_VIEWS` in `content.js`. The tests fail if any of the four is missing, or if the part cannot be seen from its view.
 
 ## Rendering, and what it does not claim
 
@@ -223,7 +232,7 @@ __ice.bench()
 node --test "tests/*.test.mjs"
 ```
 
-The 25 tests require Node 22 or later and use no packages. They check geometry, triangle budgets, particle data, camera paths, door motion, label spacing, layer membership and the links between the tour, references, page and shaders. GitHub Actions runs them on pull requests that touch the model, page or tests. Browser rendering and external reference availability require separate checks.
+The 29 tests require Node 22 or later and use no packages. They check geometry, triangle budgets, particle data, camera paths, the visibility of every part from its own view, door motion, label spacing, layer membership and the links between the tour, references, page and shaders. GitHub Actions runs them on pull requests that touch the model, page or tests. Browser rendering and external reference availability require separate checks.
 
 ## Accuracy notes
 
