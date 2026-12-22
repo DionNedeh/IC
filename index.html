@@ -31,6 +31,7 @@
     <symbol id="i-exterior" viewBox="0 0 24 24"><path d="M5 19v-8a7 7 0 1 1 14 0v8c-4 2-10 2-14 0ZM5 11c4 2 10 2 14 0"/></symbol>
     <symbol id="i-locate" viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M8 21H3v-5m13 5h5v-5M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><path d="M16.5 10a6.5 6.5 0 1 1-13 0 6.5 6.5 0 1 1 13 0M15 15l6 6"/></symbol>
+    <symbol id="i-read" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM9 3v18M12.5 8H16M12.5 12H16"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><path d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M12 11v5m0-9v.5"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5v14h2V5zm8 0v14h2V5z"/></symbol>
@@ -45,6 +46,7 @@
   </header>
 
   <div class="tools" role="group" aria-label="View controls">
+    <button id="btn-read" type="button" aria-label="Handbook" aria-expanded="false" aria-controls="reader" title="Handbook: the full story, with sources (B)"><svg class="icon" aria-hidden="true"><use href="#i-read"/></svg><span>Handbook</span></button>
     <button id="btn-layers" type="button" aria-label="Layers and parts" aria-expanded="false" aria-controls="model-panel" title="Layers and parts (L)"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg><span>Layers</span></button>
     <button id="btn-labels" type="button" aria-label="Labels" aria-pressed="true" title="Toggle model labels"><svg class="icon" aria-hidden="true"><use href="#i-labels"/></svg><span>Labels</span></button>
     <button id="btn-sources" type="button" aria-label="Sources" aria-expanded="false" aria-controls="sources" title="Sources and accuracy (S)"><svg class="icon" aria-hidden="true"><use href="#i-book"/></svg><span>Sources</span></button>
@@ -73,6 +75,7 @@
       <dt>Reset</dt><dd>R, or the Reset view button</dd>
       <dt>Identify</dt><dd>Pick a part or label. F moves the camera to it; Esc clears it.</dd>
       <dt>Layers</dt><dd>L opens layer visibility and part search. Choosing a part goes to it.</dd>
+      <dt>Handbook</dt><dd>B opens the in-depth chapters, comparison tables, glossary and search</dd>
       <dt>Sources</dt><dd>S lists the references and what this model does not claim</dd>
       <dt>Tour</dt><dd>[ and ] step between stops</dd>
       <dt>Animation</dt><dd>Space plays or pauses the sequence and toggles the sprays or doors at their tour stops. Drag the timeline to scrub.</dd>
@@ -128,17 +131,35 @@
     </nav>
   </section>
 
-  <aside id="inspect" class="inspect" aria-live="polite" hidden>
+  <aside id="inspect" class="inspect" aria-label="Selected part" hidden>
     <div class="inspect-head">
       <span class="inspect-kicker">Selected part</span>
       <button id="btn-inspect-close" type="button" class="icon-btn" aria-label="Clear the selection"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
-    <h2 id="inspect-name"></h2>
-    <p id="inspect-text"></p>
-    <button id="btn-locate" type="button" title="Move the camera to this part (F)"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg>Go to this part</button>
+    <div id="inspect-body" class="inspect-body" tabindex="-1">
+      <div aria-live="polite">
+        <h2 id="inspect-name"></h2>
+        <p id="inspect-text"></p>
+      </div>
+      <button id="btn-locate" type="button" title="Move the camera to this part (F)"><svg class="icon" aria-hidden="true"><use href="#i-locate"/></svg>Go to this part</button>
+      <div id="inspect-detail"></div>
+    </div>
   </aside>
 
   </main>
+
+  <section id="reader" class="reader" role="dialog" aria-modal="true" aria-labelledby="reader-title" hidden>
+    <header class="reader-head">
+      <h1 id="reader-title">Handbook</h1>
+      <label class="search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="reader-search" aria-label="Search the handbook, glossary and parts" placeholder="Search everything" autocomplete="off" /></label>
+      <button id="btn-reader-close" type="button"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>Back to the model</button>
+    </header>
+    <nav id="reader-toc" class="reader-toc" aria-label="Chapters"></nav>
+    <div id="reader-body" class="reader-body" tabindex="0" role="region" aria-label="Handbook text"></div>
+    <div id="reader-results" class="reader-results" hidden></div>
+    <span id="reader-status" class="sr-only" role="status"></span>
+  </section>
+
   <div id="advisory" class="advisory-card" role="dialog" aria-modal="true" aria-labelledby="advisory-title" aria-describedby="advisory-text" hidden>
     <div class="advisory-inner">
       <span class="inspect-kicker"><svg class="icon" aria-hidden="true"><use href="#i-info"/></svg>Before you explore</span>

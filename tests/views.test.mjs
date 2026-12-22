@@ -11,8 +11,9 @@ import { DEG } from '../src/math.js';
 import { worldTriangles, eyeOf, drawIds } from './raster.mjs';
 
 // stopView() in main.js scales every distance so that a square of this many
-// view heights around the target stays clear of the tour card and the controls
-// on any screen. The views are judged inside that square.
+// view heights around the target stays clear of the tour card and the controls,
+// as long as those leave a strip at least a fifth of the window's height. The
+// views are judged inside that square.
 const FOV = 30 * DEG, CLEAR_SQUARE = 0.83;
 const halfTan = Math.tan(FOV / 2) * CLEAR_SQUARE;
 const SIZE = 96;

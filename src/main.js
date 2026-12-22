@@ -7,20 +7,14 @@ import { createFlow, createCooling } from './flow.js';
 import { STOPS, NOTE, ADVISORY, SOURCES, ANCHORS, PART_INFO, PART_VIEWS, LAYERS, LABEL_PARTS, VIEW_LABELS, STEP_STARTS, STEP_SEEK, SEQUENCE_LENGTH } from './content.js';
 import { DEG, perspective, lookAt, mul, xfPoint4, clamp, smoothstep } from './math.js';
 import { PRESETS, cameraFlight, doorPoseAt, placeLabels } from './tour.js';
+import { PART_DETAIL, STOP_DETAIL } from './detail.js';
+import { createReader } from './reader.js';
+import { el, icon } from './dom.js';
+import { citeLine, externalLink } from './cite.js';
 
 const $ = (id) => document.getElementById(id);
 const FOV = 30 * DEG;
 const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
-
-function icon(name) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'icon');
-  svg.setAttribute('aria-hidden', 'true');
-  const use = document.createElementNS(svg.namespaceURI, 'use');
-  use.setAttribute('href', '#i-' + name);
-  svg.appendChild(use);
-  return svg;
-}
 
 // ---- performance budget -----------------------------------------------------
 // The picture only needs full resolution when it is standing still, and no
@@ -98,7 +92,7 @@ async function boot() {
   }
 
   // ---- camera ---------------------------------------------------------------
-  const view = { w: 1, h: 1, dpr: 1, offX: 0, offY: 0, narrow: false };
+  const view = { w: 1, h: 1, dpr: 1, offX: 0, goalX: 0, offY: 0, narrow: false };
   const cam = { az: 0, el: 0, dist: 100, tx: 0, ty: 27, tz: 0 };
   const goal = { ...cam };
   let flight = null;
@@ -122,6 +116,7 @@ async function boot() {
     Object.assign(goal, flight.end);
     if (instant || motion.matches) {
       Object.assign(cam, goal);
+      view.offX = view.goalX;
       flight = null;
     }
     userMoved = false;
@@ -132,6 +127,7 @@ async function boot() {
     preset = name;
     for (const b of $('views').children) b.setAttribute('aria-pressed', String(b.dataset.view === name));
     renderLabels(name === 'tour' ? STOPS[stopIndex].callouts : VIEW_LABELS[name]);
+    frameWidth();
     flyTo(presetView(), instant);
   }
   function presetView() {
@@ -157,6 +153,19 @@ async function boot() {
   let still = false;
   const gov = { scale: 1, perMP: 0, frameEma: 16, hold: 0 };
 
+  /**
+   * The strip of the window the model is framed in. Going to a part leaves
+   * room for its panel as well; merely selecting one does not move the picture.
+   */
+  function frameWidth() {
+    const panel = $('inspect');
+    const beside = !view.narrow && preset === 'part' && !panel.hidden;
+    const left = beside && getComputedStyle($('card')).visibility === 'hidden' ? 12 : view.left; // small screens put the card away
+    const right = beside ? panel.getBoundingClientRect().left - 12 : view.w - (view.narrow ? 0 : 48);
+    view.usableW = Math.max(0.2, (right - left) / view.h);
+    view.goalX = (left + right) / view.w - 1;
+    view.labelRight = $('btn-in').getBoundingClientRect().left - 16; // the zoom buttons move aside for the panel
+  }
   function applySize() {
     view.w = Math.max(1, window.innerWidth);
     view.h = Math.max(1, window.innerHeight);
@@ -167,17 +176,15 @@ async function boot() {
     // sheet. Measurements happen on layout changes, never in the frame loop.
     const card = $('card').getBoundingClientRect();
     view.left = view.narrow ? 0 : card.right + 12;
-    view.labelRight = $('btn-in').getBoundingClientRect().left - 16;
     document.documentElement.style.setProperty('--card-width', card.width + 'px');
     for (const c of callouts) c.width = 0;
-    const right = view.w - (view.narrow ? 0 : 48);
+    frameWidth();
+    view.offX = view.goalX;
     const top = view.narrow ? Math.max(52, $('btn-layers').getBoundingClientRect().bottom + 4) : Math.min(68, view.h * 0.12);
     const bottom = view.narrow ? card.top - 50 : view.h - Math.min(74, view.h * 0.14);
     view.usableH = Math.max(0.2, (bottom - top) / view.h);
-    view.usableW = (right - view.left) / view.h;
-    view.offX = (view.left + right) / view.w - 1;
     view.offY = 1 - (top + bottom) / view.h;
-    document.documentElement.style.setProperty('--center', ((view.left + right) / 2) + 'px');
+    document.documentElement.style.setProperty('--center', ((view.left + view.w - (view.narrow ? 0 : 48)) / 2) + 'px');
     document.documentElement.style.setProperty('--sheet', (view.h - card.top) + 'px');
     const cw = Math.max(2, Math.round(view.w * view.dpr)), ch = Math.max(2, Math.round(view.h * view.dpr));
     if (canvas.width !== cw || canvas.height !== ch) {
@@ -244,14 +251,38 @@ async function boot() {
     if (id) {
       $('inspect-name').textContent = PARTS[id][1];
       $('inspect-text').textContent = PART_INFO[PARTS[id][0]];
+      renderPartDetail(PARTS[id][0]);
     }
     panel.hidden = !id;
+    $('explorer').classList.toggle('inspecting', !!id);
+    frameWidth();
     for (const b of $('part-list').children) b.setAttribute('aria-current', String(Number(b.dataset.part) === id));
     $('callouts').hidden = !!id || !labelsEnabled;
-    $('explorer').classList.toggle('inspecting', !!id);
     hideTip();
+    linkToView();
     invalidate();
   }
+  /** Expandable paragraphs, each with its sources, for a part or a tour stop. */
+  function moreSections(more, onToggle) {
+    return more.map(([heading, text, cites]) => el('details', { class: 'more', ontoggle: onToggle },
+      el('summary', {}, heading, icon('down')), el('p', {}, text), citeLine(cites)));
+  }
+  /** The specifications, in-depth sections and links under a part's description. */
+  function renderPartDetail(key) {
+    const detail = PART_DETAIL[key];
+    const stops = STOPS.filter((s) => (s.callouts || []).some(([anchor]) => (LABEL_PARTS[anchor] || anchor) === key));
+    $('inspect-detail').replaceChildren(
+      ...(detail.specs.length ? [el('h3', {}, 'In numbers'), el('dl', { class: 'specs' }, ...detail.specs.flatMap(([label, value, cites]) => [
+        el('dt', {}, label), el('dd', {}, value, citeLine(cites))]))] : []),
+      ...(detail.more.length ? [el('h3', {}, 'In depth'), ...moreSections(detail.more)] : []),
+      ...(detail.related.length ? [el('h3', {}, 'Connected to'), el('div', { class: 'chips' }, ...detail.related.map((other) =>
+        el('button', { type: 'button', onclick: () => { goPart(PART_ID[other]); $('inspect-body').focus({ preventScroll: true }); } }, PARTS[PART_ID[other]][1])))] : []),
+      ...(stops.length || detail.read ? [el('h3', {}, 'Read on'), el('div', { class: 'chips' },
+        ...stops.map((s) => el('button', { type: 'button', onclick: () => { select(0); goStop(STOPS.indexOf(s)); canvas.focus(); } }, 'Tour: ' + s.title)),
+        detail.read && el('button', { type: 'button', onclick: () => reader.toggle(true, detail.read) }, 'Handbook chapter'))] : []));
+    $('inspect-body').scrollTop = 0;
+  }
+
   /** Selects a part and flies to it, making sure there is something to see. */
   function goPart(id) {
     const key = PARTS[id]?.[0];
@@ -370,14 +401,7 @@ async function boot() {
 
   // ---- sources and the advisory ---------------------------------------------
   const sourceById = Object.fromEntries(SOURCES.map((s) => [s.id, s]));
-  function sourceLink(source, text) {
-    const a = document.createElement('a');
-    a.href = source.url;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    a.textContent = text;
-    return a;
-  }
+  const sourceLink = (source, text) => externalLink(source.url, text);
   $('sources-advisory').textContent = ADVISORY;
 
   // The advisory card is shown on every visit. Nothing remembers that it was
@@ -387,10 +411,12 @@ async function boot() {
   function dismissAdvisory(thenSources) {
     $('advisory').hidden = true;
     $('explorer').inert = false;
+    canvas.focus();
+    followLink(thenSources);
     if (thenSources) {
       toggleSources(true);
       $('btn-sources').focus();
-    } else canvas.focus();
+    }
   }
   $('btn-advisory-ok').addEventListener('click', () => dismissAdvisory(false));
   $('btn-advisory-sources').addEventListener('click', () => dismissAdvisory(true));
@@ -413,6 +439,58 @@ async function boot() {
     panel.hidden = !show;
     $('btn-sources').setAttribute('aria-expanded', String(show));
   }
+
+  // ---- the handbook, and links into the page ---------------------------------
+  function show(kind, key) {
+    if (kind === 'part') {
+      goPart(PART_ID[key]);
+      $('btn-inspect-close').focus();
+      return;
+    }
+    select(0);
+    goStop(STOPS.findIndex((s) => (kind === 'step' ? s.sequence : s.id === key)));
+    if (kind === 'step') {
+      seekSequence(STEP_SEEK[key], { fromSlider: true });
+      renderer.invalidateShadows();
+    }
+    canvas.focus();
+  }
+  const reader = createReader(show, (chapter) => {
+    if (chapter) setLink('read', chapter);
+    else {
+      linkToView();
+      invalidate(); // nothing was drawn while the handbook covered the model
+    }
+  });
+
+  // The address names what is on show: #stop/bed, #part/basket or #read/accident,
+  // and nothing at all for the first stop. It is replaced rather than added to,
+  // so Back still leaves the page.
+  function setLink(kind, key) {
+    const hash = kind === 'stop' && key === STOPS[0].id ? '' : `#${kind}/${key}`;
+    if (location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
+  }
+  function linkToView() {
+    if (selected) setLink('part', PARTS[selected][0]);
+    else setLink('stop', STOPS[stopIndex].id);
+  }
+  function followLink(modelOnly = false) {
+    const [kind, key] = location.hash.slice(1).split('/');
+    if (kind === 'read') {
+      if (!modelOnly) reader.toggle(true, key);
+    } else if (kind === 'part' ? PART_VIEWS[key] : kind === 'stop' && STOPS.some((s) => s.id === key)) {
+      reader.toggle(false);
+      show(kind, key);
+    }
+  }
+  window.addEventListener('hashchange', () => {
+    if (!$('advisory').hidden) return;
+    if (location.hash) followLink();
+    else {
+      reader.toggle(false);
+      show('stop', STOPS[0].id);
+    }
+  });
 
   // ---- which GPU ------------------------------------------------------------
   // A page cannot choose the graphics card: on Windows the browser runs on
@@ -450,7 +528,7 @@ async function boot() {
   let scrubShown = -1; // slider value last written to the DOM
   const cardBody = $('card-body');
   function markOverflow() {
-    cardBody.classList.toggle('more', cardBody.scrollHeight - cardBody.clientHeight - cardBody.scrollTop > 2);
+    cardBody.classList.toggle('overflowing', cardBody.scrollHeight - cardBody.clientHeight - cardBody.scrollTop > 2);
   }
   cardBody.addEventListener('scroll', markOverflow, { passive: true });
   new ResizeObserver(markOverflow).observe(cardBody);
@@ -613,6 +691,9 @@ async function boot() {
       }
       body.appendChild(f);
     }
+    const detail = STOP_DETAIL[stop.id];
+    body.append(el('h2', {}, 'In depth'), ...moreSections(detail.more, markOverflow),
+      el('button', { type: 'button', class: 'show-link', onclick: () => reader.toggle(true, detail.read) }, icon('read'), 'Read the handbook chapter'));
     if (stop.sources) {
       const refs = document.createElement('details');
       refs.className = 'refs';
@@ -689,8 +770,11 @@ async function boot() {
     }
     stopIndex = i;
     renderCard();
+    const { offX } = view;
     applySize();
+    if (!instant) view.offX = offX; // the picture slides to its new place instead of jumping there
     setPreset('tour', instant);
+    if (!instant) setLink('stop', STOPS[i].id);
   }
 
   // ---- pipe-break sequence --------------------------------------------------
@@ -936,10 +1020,16 @@ async function boot() {
       if (e.key === 'Escape') { dismissAdvisory(false); e.preventDefault(); }
       return;
     }
+    // So does the handbook while it covers the model, wherever the focus is.
+    if (reader.isOpen()) {
+      if (e.key === 'Escape') { reader.escape(); e.preventDefault(); }
+      return;
+    }
     if (t === search && e.key !== 'Escape') return;
     if (t instanceof HTMLSelectElement) return;
-    // Leave a focused control its own keys: buttons activate, the slider scrubs.
-    if (t instanceof HTMLButtonElement && (e.key === ' ' || e.key === 'Enter')) return;
+    // Leave a focused control its own keys: buttons activate, sections open, the slider scrubs, the part panel scrolls.
+    if (t instanceof Element && t.closest('button, summary, a') && (e.key === ' ' || e.key === 'Enter')) return;
+    if (t instanceof Element && t.closest('#inspect-body') && /^(ArrowUp|ArrowDown|Page|Home|End)/.test(e.key)) return;
     if (t instanceof HTMLInputElement && (e.key === ' ' || e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End' || e.key.startsWith('Page'))) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const k = e.key;
@@ -954,6 +1044,7 @@ async function boot() {
     else if (k === 'g' || k === 'G') toggleStats();
     else if (k === 'l' || k === 'L') toggleModelPanel();
     else if (k === 's' || k === 'S') toggleSources();
+    else if (k === 'b' || k === 'B') reader.toggle(true);
     else if ((k === 'f' || k === 'F') && selected) goPart(selected);
     else if (k === ' ' && STOPS[stopIndex].sequence) playPause();
     else if (k === ' ' && STOPS[stopIndex].cooling) toggleCooling();
@@ -989,6 +1080,7 @@ async function boot() {
   $('btn-help').addEventListener('click', () => toggleHelp());
   $('btn-layers').addEventListener('click', () => toggleModelPanel());
   $('btn-sources').addEventListener('click', () => toggleSources());
+  $('btn-read').addEventListener('click', () => reader.toggle(true));
   $('btn-prev').addEventListener('click', () => goStop(stopIndex - 1));
   $('btn-next').addEventListener('click', () => goStop((stopIndex + 1) % STOPS.length));
   $('btn-locate').addEventListener('click', () => goPart(selected));
@@ -1121,6 +1213,7 @@ async function boot() {
   function frame(now) {
     rafId = 0;
     if (lost) return;
+    if (reader.isOpen()) { asleep = true; return; } // it covers the whole window
     const since = now - lastTick;
     if (since < MIN_FRAME_MS - 0.5) { kick(); return; } // the display refreshes faster than we need: sit this one out
     lastTick = now;
@@ -1146,6 +1239,11 @@ async function boot() {
           cam[key] = goal[key];
         }
       }
+    }
+    const slide = view.goalX - view.offX;
+    if (slide) {
+      view.offX = motion.matches || Math.abs(slide) < 5e-4 ? view.goalX : view.offX + slide * (1 - Math.exp(-dt * 6));
+      moving = true;
     }
     const sequenceBusy = updateSequence(dt), coolingBusy = updateCooling(dt); // both must run every frame
     const animating = sequenceBusy || coolingBusy;
@@ -1202,7 +1300,7 @@ async function boot() {
   window.__ice = {
     renderer, cam, goal, view, stops: STOPS, parts: PARTS, triangles: built.triangles,
     setView(v) { interruptFlight(); Object.assign(goal, v); Object.assign(cam, goal); touchUser(); },
-    goStop, toggleSequence, pauseSequence, seekSequence, toggleCooling, select, goPart, pickAt, toggleStats, setLayer, toggleModelPanel,
+    goStop, toggleSequence, pauseSequence, seekSequence, toggleCooling, select, goPart, reader, show, pickAt, toggleStats, setLayer, toggleModelPanel,
     state: () => ({
       sample: renderer.sample, max: maxSamples(), scale: renderer.viewW / renderer.width, governor: gov.scale,
       still, hdr: renderer.hdr, gpu: renderer.gpuName, gpuMs: renderer.gpuMs, basketLod: handles.baskets.lod,
