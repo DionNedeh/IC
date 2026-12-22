@@ -538,6 +538,7 @@ button[aria-pressed="true"], button[aria-expanded="true"] { color: var(--accent)
   .inspecting .zoom { right: 7px; }
   .inspect { height: calc(var(--sheet) - 10px); max-height: 44dvh; }
   .model-panel, .help, .gpu-note { top: 54px; left: 10px; right: 10px; width: auto; max-height: calc(100dvh - 68px); transform: none; overflow-y: auto; }
+  #no-model { top: 94px; } /* clear of the link under the title */
   .stats { top: 54px; font-size: 10px; }
   .reader { grid: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
   .reader-head { flex-wrap: wrap; gap: 8px 12px; padding: max(10px, env(safe-area-inset-top)) 14px 10px; }
