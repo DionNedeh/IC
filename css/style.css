@@ -153,6 +153,13 @@ button[aria-pressed="true"], button[aria-expanded="true"] { color: var(--accent)
 .legend .steam::before { background: #ffac57; }
 .legend .water::before { background: #5ba9ff; }
 .legend .air::before { background: #8afacb; }
+/* The whole plant's flows, in the colours of plant/flows.js. */
+.legend .primary::before { background: #ff8a3d; }
+.legend .steam-white::before { background: #eef4ff; }
+.legend .cooling::before { background: #35d9ae; }
+.legend .power::before { background: #ffd93a; }
+.legend .borated::before { background: #b99bff; }
+.legend .glow::before { background: #8fe6ff; }
 .steps { padding: 0; list-style: none; counter-reset: step; margin: 8px 0; }
 .steps li { position: relative; counter-increment: step; }
 .steps li + li::before { content: ""; position: absolute; top: -15px; height: 25px; left: 17px; width: 1px; background: var(--line); }

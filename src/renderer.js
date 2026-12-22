@@ -45,7 +45,8 @@ const STATIC_SKY = [dirFrom(15, 52), dirFrom(140, 42), dirFrom(-105, 46), dirFro
 export const MAX_PARTS = 128; // part ids are looked up in a 128-bit mask
 
 export class Renderer {
-  constructor(canvas) {
+  /** `defines` switches on parts of the main shader that only some pages need. */
+  constructor(canvas, { defines = [] } = {}) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new UserError('This experience needs WebGL 2, which this browser or device did not provide.');
     this.gl = gl;
@@ -66,10 +67,11 @@ export class Renderer {
     this.keySize = Math.min(maxTex, light ? 2048 : 4096);
     this.skySize = light ? 512 : 1024;
 
+    const withDefines = (names) => MAIN_FS.replace('\n', '\n' + names.map((name) => `#define ${name}\n`).join(''));
     this.progs = {
-      main: this._program(MAIN_VS, MAIN_FS, 'main'),
+      main: this._program(MAIN_VS, withDefines(defines), 'main'),
       // The same shader without the drawn-on patterns, for the many surfaces that have none.
-      plain: this._program(MAIN_VS, MAIN_FS.replace('\n', '\n#define PLAIN\n'), 'plain'),
+      plain: this._program(MAIN_VS, withDefines(['PLAIN']), 'plain'),
       depth: this._program(DEPTH_VS, DEPTH_FS, 'depth'),
       bg: this._program(FULLSCREEN_VS, BG_FS, 'background'),
       copy: this._program(FULLSCREEN_VS, COPY_FS, 'copy'),
@@ -388,8 +390,13 @@ export class Renderer {
   /** Marks cached shadow maps as stale (call after moving shadow casters). */
   invalidateShadows() { this.mapsState = 'none'; }
 
-  setPoints(data, count) {
+  /**
+   * The flow particles, eight numbers each: position, colour, opacity and size.
+   * Those from `through` on also show faintly behind whatever hides them.
+   */
+  setPoints(data, count, through = count) {
     this.pointCount = count;
+    this.pointsThrough = through;
     if (!count) return; // WebGL interprets a zero-length subrange as the whole buffer.
     const gl = this.gl;
     if (!this.points) {
@@ -784,7 +791,7 @@ export class Renderer {
     this._cull(vp, { eye: cam.pos, pxPerMetre });
     const kind = (m) => {
       const mat = this.materials[m.material];
-      return !mat || !m.runs.length ? 'none' : mat.type === 5 ? 'floor' : mat.alpha < 1 ? 'clear' : 'opaque';
+      return !mat || !m.runs.length ? 'none' : mat.type === 5 || mat.type === 14 ? 'floor' : mat.alpha < 1 ? 'clear' : 'opaque';
     };
     const floor = this.meshes.filter((m) => kind(m) === 'floor'), opaque = this.meshes.filter((m) => kind(m) === 'opaque'), clear = this.meshes.filter((m) => kind(m) === 'clear');
 
@@ -893,6 +900,13 @@ export class Renderer {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
       gl.bindVertexArray(this.points.vao);
+      if (this.pointsThrough < this.pointCount) {
+        gl.uniform1f(pp.u('uFade'), 0.3);
+        gl.disable(gl.DEPTH_TEST);
+        gl.drawArrays(gl.POINTS, this.pointsThrough, this.pointCount - this.pointsThrough);
+        gl.enable(gl.DEPTH_TEST);
+      }
+      gl.uniform1f(pp.u('uFade'), 1);
       gl.drawArrays(gl.POINTS, 0, this.pointCount);
       gl.depthMask(true);
       gl.disable(gl.BLEND);

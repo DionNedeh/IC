@@ -10,6 +10,10 @@
 
 import { Builder } from './geometry.js';
 import { DEG, TAU, mul, chain, translate, rotY, rotX, rotZ, scale, polar, polarFrame, lerp } from './math.js';
+import { MATERIALS } from './materials.js';
+import { figure } from './figure.js';
+
+export { MATERIALS };
 
 const PI = Math.PI;
 
@@ -46,38 +50,6 @@ for (let k = 0; k < D.bayCount; k++) if (k < 10 || k > 13) BAYS.push(k);
 export const bayA0 = (k) => D.iceA0 + k * D.bay;
 export const bayMid = (k) => bayA0(k) + D.bay / 2;
 const isExposed = (k) => (k >= 7 && k <= 9) || (k >= 14 && k <= 16);
-
-/** Physically-based material table. Colours are sRGB hex; `cut` is the section-face colour. */
-export const MATERIALS = {
-  ground: { base: '#162634', rough: 0.9, type: 5, shadow: false },
-  shield: { base: '#8a9095', cut: '#cbd7dc', rough: 0.9, type: 2 },
-  concrete: { base: '#7e858b', cut: '#cbd7dc', rough: 0.88, type: 1 },
-  vessel: { base: '#264661', cut: '#90bbcd', rough: 0.42, coat: 0.55, type: 6 },
-  hatch: { base: '#2c3a47', rough: 0.42, coat: 0.55 },
-  stainless: { base: '#c9cdd1', rough: 0.3, metal: 1 },
-  pipe: { base: '#d3d6d8', rough: 0.22, metal: 1 },
-  sg: { base: '#b9bfc5', rough: 0.4, metal: 1 },
-  motor: { base: '#23282e', rough: 0.45, coat: 0.5 },
-  tank: { base: '#a1b6c2', rough: 0.4, coat: 0.6, type: 8 },
-  struct: { base: '#7d858c', rough: 0.52, metal: 0.85 },
-  lattice: { base: '#637d8e', rough: 0.42, metal: 0.7 },
-  vane: { base: '#a9b3bb', rough: 0.55, metal: 0.25 },
-  frame: { base: '#30363c', rough: 0.5, metal: 0.6 },
-  panel: { base: '#c9d1d8', rough: 0.7, type: 7 },
-  door: { base: '#afc6d3', rough: 0.5, coat: 0.25, type: 9 },
-  deckDoor: { base: '#bcc6cf', rough: 0.72 },
-  blanket: { base: '#a9b5bf', rough: 0.85 },
-  basket: { base: '#9ae7ff', rough: 0.5, type: 3, emis: [0.025, 0.14, 0.225] },
-  ahu: { base: '#9fabb5', rough: 0.42, metal: 0.7 },
-  glycol: { base: '#17a398', rough: 0.35, coat: 0.6 },
-  crane: { base: '#da8619', rough: 0.45, coat: 0.5 },
-  dark: { base: '#15181b', rough: 0.75 },
-  lagging: { base: '#c4c0b6', rough: 0.5, metal: 0.5 },
-  person: { base: '#e56a1f', rough: 0.8 },
-  helmet: { base: '#f2f2ee', rough: 0.4, coat: 0.4 },
-  glow: { base: '#3a2a1a', rough: 0.5, emis: [1.5, 0.5, 0.1] },
-  water: { base: '#0d688e', rough: 0.1, coat: 0.9, type: 4, shadow: false },
-};
 
 /**
  * Identifiable parts, in id order. Every vertex carries the id of its part, so
@@ -809,42 +781,7 @@ export function createPlant() {
   // ---- 8. Balance of plant detail and scale cues ------------------------------
   function person(frame) {
     part('person');
-    g('person').at(frame, (b) => {
-      // Tapered overalls, a relaxed stance and a slight bend at each elbow.
-      b.at(scale(1, 1, 0.63), (torso) => torso.lathe([
-        [0, 0.83], [0.19, 0.85], [0.18, 1.06], [0.21, 1.35],
-        [0.19, 1.42], [0.09, 1.49], [0, 1.49],
-      ], 0, TAU, { step: 30 * DEG }));
-      for (const s of [-1, 1]) {
-        const knee = [s * 0.105, 0.51, 0.022 + s * 0.035];
-        b.cyl([s * 0.085, 0.9, 0], knee, 0.099, { r1: 0.082, seg: 8 });
-        b.cyl(knee, [s * 0.13, 0.13, s * 0.065], 0.083, { r1: 0.072, seg: 8 });
-        b.cyl([s * 0.175, 1.38, 0], [s * 0.255, 1.13, -0.03], 0.083, { r1: 0.066, seg: 8 });
-        b.cyl([s * 0.255, 1.15, -0.03], [s * 0.27, 0.92, 0.07], 0.066, { r1: 0.05, seg: 8 });
-      }
-    });
-    g('motor').at(frame, (b) => {
-      for (const s of [-1, 1]) {
-        b.box(s * 0.13, 0.067, s * 0.065 + 0.04, 0.15, 0.13, 0.255);
-        b.cyl([s * 0.13, 0.13, s * 0.065], [s * 0.13, 0.18, s * 0.065], 0.08, { seg: 8 });
-        b.cyl([s * 0.27, 0.94, 0.065], [s * 0.26, 0.82, 0.105], 0.054, { seg: 8 });
-      }
-      b.cyl([0, 1.43, 0], [0, 1.56, 0], 0.074, { seg: 8 });
-      const head = [[0, 1.52]];
-      for (let t = -75; t <= 75; t += 25) head.push([0.105 * Math.cos(t * DEG), 1.63 + 0.105 * Math.sin(t * DEG)]);
-      head.push([0, 1.735]);
-      b.lathe(head, 0, TAU, { step: 36 * DEG });
-    });
-    g('helmet').at(frame, (b) => {
-      b.lathe([[0, 1.66], [0.145, 1.66], [0.145, 1.685], [0.123, 1.69], [0.103, 1.76], [0.05, 1.79], [0, 1.795]], 0, TAU, { step: 30 * DEG });
-      b.at(scale(1, 1, 0.65), (band) => {
-        for (const y of [0.99, 1.1]) band.cyl([0, y, 0], [0, y + 0.045, 0], 0.196, { seg: 12, caps: false });
-      });
-      for (const s of [-1, 1]) {
-        b.cyl([s * 0.12, 0.26, s * 0.05], [s * 0.12, 0.307, s * 0.05], 0.09, { seg: 8, caps: false });
-        for (const face of [-1, 1]) b.box(s * 0.1, 1.272, face * 0.111, 0.046, 0.324, 0.02);
-      }
-    });
+    figure(g, frame);
   }
 
   function details() {

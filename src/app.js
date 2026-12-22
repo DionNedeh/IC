@@ -46,7 +46,7 @@ function setProgress(fraction, label) {
  *   presets: camera presets, besides the tour's own views,
  *   frame: { width, height }: half the size of the model, for views whose distance is 'fit',
  *   limits: { pan: [low corner, high corner], dist: [nearest, farthest], beyond: how far past the target to draw },
- *   scene: see Renderer.setScene,
+ *   scene: see Renderer.setScene, and shader: options for the Renderer,
  *   partLinks(key): extra buttons for a part's panel, as elements,
  *   animate(stage): returns what moves, all of it optional:
  *     toggles: { id: { labels: [to start, to stop], legend, layer, update(dt, on, instant), reset() } } for stops with `toggle: id`.
@@ -66,9 +66,9 @@ export const startApp = (page) => boot(page).catch((err) => {
 });
 
 /** The renderer, or a stand-in that draws nothing, so that everything there is to read still works. */
-function openRenderer(canvas) {
+function openRenderer(canvas, options) {
   try {
-    return new Renderer(canvas);
+    return new Renderer(canvas, options);
   } catch (err) {
     if (!(err instanceof UserError)) throw err;
     console.warn(err.message);
@@ -85,7 +85,7 @@ async function boot(page) {
   const { STOPS, NOTE, ADVISORY, SOURCES, ANCHORS, PART_INFO, PART_VIEWS, LAYERS, LABEL_PARTS, VIEW_LABELS, PART_DETAIL, STOP_DETAIL } = page.text;
   const { limits } = page;
   const canvas = $('view');
-  const renderer = openRenderer(canvas);
+  const renderer = openRenderer(canvas, page.shader);
   renderer.setMaterials(MATERIALS);
   renderer.setScene(page.scene);
 
@@ -188,7 +188,7 @@ async function boot(page) {
     const proj = perspective(FOV, view.w / view.h, clamp(cam.dist * 0.012, 0.15, 2.5), cam.dist + limits.beyond);
     proj[8] = -view.offX;
     proj[9] = -view.offY;
-    return { view: viewM, proj, pos: eye };
+    return { view: viewM, proj, pos: eye, target: [cam.tx, cam.ty, cam.tz], dist: cam.dist };
   }
 
   // ---- quality / sizing -----------------------------------------------------
