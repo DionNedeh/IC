@@ -477,6 +477,60 @@ export const PART_INFO = {
 };
 
 /**
+ * Where the camera goes to show each part, keyed as in plant.js PARTS and in
+ * the same form as a tour stop's view. Of a part that occurs several times it
+ * shows one. tests/views.test.mjs draws every view and fails if the part is
+ * hidden, tiny or off to one side, so these follow the model when it changes.
+ */
+export const PART_VIEWS = {
+  basemat: { az: 21, el: 35, dist: 'fit', target: [0, 2, 0] },
+  shield: { az: 118, el: 18, dist: 'fit', target: [0, 26.5, 0] },
+  vessel: { az: 40, el: 10, dist: 112, target: [5, 27, 2] },
+  spray: { az: 0, el: 4, dist: 42, target: [0, 45, -8] },
+  craneWall: { az: 34, el: 12, dist: 80, target: polar(12.4, -25 * DEG, 18) },
+  divider: { az: 0, el: 52, dist: 46, target: [0, 15, 0] },
+  cavity: { az: 0, el: 6, dist: 42, target: [0, 8.5, 0] },
+  iceFloor: { az: 38, el: 22, dist: 30, target: polar(15, 40 * DEG, 10.5) },
+  reactor: { az: 0, el: 5, dist: 40, target: [0, 7, 0] },
+  crdm: { az: 0, el: 22, dist: 14, target: [0, 13, 0] },
+  steamGen: { az: -24, el: 5, dist: 62, target: polar(7.6, 44 * DEG, 13) },
+  enclosure: { az: -30, el: 42, dist: 40, target: polar(8.3, 140 * DEG, 21) },
+  rcp: { az: -48, el: 24, dist: 17, target: polar(8.6, 98 * DEG, 9) },
+  rcsPipe: { az: -24, el: 5, dist: 18, target: polar(5.8, 61 * DEG, 4.7) },
+  pressurizer: { az: 0, el: 20, dist: 23, target: polar(7.2, 172 * DEG, 17) },
+  accumulator: { az: 12, el: 6, dist: 34, target: polar(15.1, 38 * DEG, 4.5) },
+  prt: { az: 12, el: 5, dist: 13, target: polar(10.2, 160 * DEG, 2.7) },
+  airFan: { az: -20, el: 52, dist: 13, target: polar(10.1, 163 * DEG, 16.1) },
+  lowerSupport: { az: 24, el: 4, dist: 22, target: polar(15, 40 * DEG, 12.9) },
+  latticeFrame: { az: 46, el: 8, dist: 24, target: polar(16.5, 50 * DEG, 22) },
+  wallPanel: { az: 20, el: 6, dist: 24, target: polar(15.4, 40 * DEG, 32) },
+  vane: { az: 36, el: 20, dist: 12, target: polar(14, 40 * DEG, 11.6) },
+  ahu: { az: 14, el: 5, dist: 17, target: polar(15.4, 43.75 * DEG, 33) },
+  glycol: { az: 50, el: 2, dist: 12, target: polar(15.4, 34 * DEG, 33.5) },
+  drain: { az: 24, el: 10, dist: 26, target: polar(13.2, 44 * DEG, 5) },
+  basket: { az: 47, el: 6, dist: 44, target: polar(15.2, 44 * DEG, 22.3) },
+  lowerDoor: { az: 45, el: 6, dist: 19, target: polar(13.6, 44 * DEG, 12.4) },
+  midDeck: { az: 24, el: 14, dist: 17, target: polar(15.2, 44 * DEG, 30.1) },
+  topDeck: { az: 14, el: 42, dist: 44, target: polar(15.2, 50 * DEG, 34.4) },
+  bridgeCrane: { az: 14, el: 12, dist: 12, target: polar(15.2, 43.75 * DEG, 31.4) },
+  polarCrane: { az: 14, el: 26, dist: 64, target: [0, 34, 0] },
+  hatch: { az: 170, el: 12, dist: 44, target: polar(22, 176 * DEG, 14.5) },
+  airlock: { az: 152, el: 6, dist: 19, target: polar(20.5, 162 * DEG, 17.2) },
+  stack: { az: -150, el: 8, dist: 118, target: polar(18, -152 * DEG, 28) },
+  steamLine: { az: -48, el: 10, dist: 34, target: polar(9.6, 48 * DEG, 22) },
+  igniter: { az: 60, el: 10, dist: 9, target: polar(11.8, -40 * DEG, 28) },
+  sump: { az: 12, el: 38, dist: 13, target: polar(9.6, 13 * DEG, 0.6) },
+  refuel: { az: 14, el: 48, dist: 27, target: [0, 16.4, -0.5] },
+  cableTray: { az: 60, el: 52, dist: 22, target: polar(11, 180 * DEG, 21.3) },
+  person: { az: 48, el: 5, dist: 9, target: polar(15.9, 41 * DEG, 11.4) },
+  rwst: { az: 84, el: 12, dist: 52, target: polar(28.4, 100 * DEG, 5) },
+  chiller: { az: 132, el: 14, dist: 34, target: polar(27.5, 120 * DEG, 1) },
+  recombiner: { az: -80, el: 22, dist: 15, target: polar(9.9, 90 * DEG, 16.4) },
+  meltwater: { az: 14, el: 26, dist: 42, target: [0, 1, 3] },
+  valveRoom: { az: 150, el: 20, dist: 50, target: polar(24.2, 137 * DEG, 6.3) },
+};
+
+/**
  * Layers that can be switched off to see inside. Each lists the parts (keys
  * from plant.js PARTS) it hides; a part belongs to at most one layer.
  */

@@ -4,7 +4,7 @@
 import { Renderer, UserError } from './renderer.js';
 import { createPlant, MATERIALS, PARTS, PART_ID, DIM, BASKET_LOD_PIXELS } from './plant.js';
 import { createFlow, createCooling } from './flow.js';
-import { STOPS, NOTE, ADVISORY, SOURCES, ANCHORS, PART_INFO, LAYERS, LABEL_PARTS, VIEW_LABELS, STEP_STARTS, STEP_SEEK, SEQUENCE_LENGTH } from './content.js';
+import { STOPS, NOTE, ADVISORY, SOURCES, ANCHORS, PART_INFO, PART_VIEWS, LAYERS, LABEL_PARTS, VIEW_LABELS, STEP_STARTS, STEP_SEEK, SEQUENCE_LENGTH } from './content.js';
 import { DEG, perspective, lookAt, mul, xfPoint4, clamp, smoothstep } from './math.js';
 import { PRESETS, cameraFlight, doorPoseAt, placeLabels } from './tour.js';
 
@@ -103,7 +103,8 @@ async function boot() {
   const goal = { ...cam };
   let flight = null;
   let elapsed = 0;
-  let preset = 'tour';
+  let preset = 'tour'; // 'tour', 'part', or a key of PRESETS
+  let shownPart = ''; // the part the 'part' preset frames
   let userMoved = false;
 
   function fitDistance() {
@@ -134,6 +135,7 @@ async function boot() {
     flyTo(presetView(), instant);
   }
   function presetView() {
+    if (preset === 'part') return stopView({ view: PART_VIEWS[shownPart] });
     return stopView(preset === 'tour' ? STOPS[stopIndex] : { view: PRESETS[preset] });
   }
   function interruptFlight() {
@@ -250,6 +252,20 @@ async function boot() {
     hideTip();
     invalidate();
   }
+  /** Selects a part and flies to it, making sure there is something to see. */
+  function goPart(id) {
+    const key = PARTS[id]?.[0];
+    if (!PART_VIEWS[key]) return;
+    if (hiddenLayers.has(layerOf[id])) setLayer(layerOf[id], true);
+    if (id === PART_ID.meltwater && !poolDepth) {
+      // The pool exists only during the pipe-break sequence, so show how it ends.
+      goStop(STOPS.findIndex((s) => s.sequence));
+      seekSequence(SEQUENCE_LENGTH);
+    }
+    select(id);
+    shownPart = key;
+    setPreset('part');
+  }
   const pickAt = (x, y) => (lost ? 0 : renderer.pick(matrices(), x, y, view.w, view.h));
 
   const tip = $('tip');
@@ -321,9 +337,7 @@ async function boot() {
       b.dataset.part = String(p.id);
       b.setAttribute('aria-current', 'false');
       b.addEventListener('click', () => {
-        // Choosing a part whose layer is off turns that layer back on.
-        if (hiddenLayers.has(layerOf[p.id])) setLayer(layerOf[p.id], true);
-        select(p.id);
+        goPart(p.id);
         toggleModelPanel(false);
         $('btn-inspect-close').focus();
       });
@@ -940,6 +954,7 @@ async function boot() {
     else if (k === 'g' || k === 'G') toggleStats();
     else if (k === 'l' || k === 'L') toggleModelPanel();
     else if (k === 's' || k === 'S') toggleSources();
+    else if ((k === 'f' || k === 'F') && selected) goPart(selected);
     else if (k === ' ' && STOPS[stopIndex].sequence) playPause();
     else if (k === ' ' && STOPS[stopIndex].cooling) toggleCooling();
     else if (k === ' ' && STOPS[stopIndex].demo) toggleDoors();
@@ -976,6 +991,7 @@ async function boot() {
   $('btn-sources').addEventListener('click', () => toggleSources());
   $('btn-prev').addEventListener('click', () => goStop(stopIndex - 1));
   $('btn-next').addEventListener('click', () => goStop((stopIndex + 1) % STOPS.length));
+  $('btn-locate').addEventListener('click', () => goPart(selected));
   $('btn-inspect-close').addEventListener('click', () => { select(0); canvas.focus(); });
   $('btn-collapse').addEventListener('click', () => {
     const collapsed = $('card').classList.toggle('collapsed');
@@ -1186,7 +1202,7 @@ async function boot() {
   window.__ice = {
     renderer, cam, goal, view, stops: STOPS, parts: PARTS, triangles: built.triangles,
     setView(v) { interruptFlight(); Object.assign(goal, v); Object.assign(cam, goal); touchUser(); },
-    goStop, toggleSequence, pauseSequence, seekSequence, toggleCooling, select, pickAt, toggleStats, setLayer, toggleModelPanel,
+    goStop, toggleSequence, pauseSequence, seekSequence, toggleCooling, select, goPart, pickAt, toggleStats, setLayer, toggleModelPanel,
     state: () => ({
       sample: renderer.sample, max: maxSamples(), scale: renderer.viewW / renderer.width, governor: gov.scale,
       still, hdr: renderer.hdr, gpu: renderer.gpuName, gpuMs: renderer.gpuMs, basketLod: handles.baskets.lod,

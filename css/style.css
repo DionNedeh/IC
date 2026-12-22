@@ -168,6 +168,7 @@ button[aria-pressed="true"], button[aria-expanded="true"] { color: var(--accent)
 .inspect-kicker { display: flex; align-items: center; gap: 8px; color: var(--accent); font: 11px var(--mono); letter-spacing: .12em; text-transform: uppercase; margin-right: auto; }
 .inspect h2 { font-size: 20px; }
 .inspect p { margin: 8px 0 0; font-size: 13.5px; }
+#btn-locate { margin-top: 14px; color: var(--accent); }
 .tip {
   position: fixed; left: 0; top: 0; z-index: 3; pointer-events: none; white-space: nowrap;
   font-size: 12px; padding: 6px 10px; border-radius: 6px; background: #07121ef2; border: 1px solid var(--line);
