@@ -5,7 +5,6 @@
 import { el, icon } from './dom.js';
 import { citeLine, citeMarks } from './cite.js';
 import { barChart, lineChart, stackedChart, timelineChart } from './charts.js';
-import { iceHeatWidget } from './iceheat.js';
 
 function cell(value, tag = 'td') {
   if (Array.isArray(value)) return el(tag, {}, value[0], citeMarks(value[1]));
@@ -23,8 +22,11 @@ function table({ caption, head, rows }) {
       }))));
 }
 
-/** One element for one block. `leave(kind, key)` is called by buttons that show something on the model. */
-export function drawBlock(b, leave) {
+/**
+ * One element for one block. `leave(kind, key)` is called by buttons that show something on the model;
+ * `widgets` holds the page's own interactive blocks by name.
+ */
+export function drawBlock(b, leave, widgets = {}) {
   if (b.h) return el('h3', {}, b.h);
   if (b.p) return el('p', {}, b.p, ' ', citeLine(b.cite));
   if (b.note) return el('p', { class: 'note' }, b.note);
@@ -37,7 +39,7 @@ export function drawBlock(b, leave) {
   if (b.stack) return stackedChart(b.stack);
   if (b.line) return lineChart(b.line);
   if (b.timeline) return timelineChart(b.timeline, ([kind, key]) => leave(kind, key));
-  if (b.widget === 'iceHeat') return iceHeatWidget();
+  if (widgets[b.widget]) return widgets[b.widget]();
   if (b.show) {
     return el('div', { class: 'show-links' }, ...b.show.map(([kind, key, label]) =>
       el('button', { type: 'button', class: 'show-link', onclick: () => leave(kind, key) }, icon('system'), label)));

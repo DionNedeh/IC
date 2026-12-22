@@ -51,7 +51,7 @@ test('every vertex belongs to a known part, and every part is used', () => {
     }
   }
   for (let id = 0; id < PARTS.length; id++) assert.ok(used.has(id), `part "${PARTS[id][0]}" has no geometry`);
-  assert.ok(PARTS.length <= 64, 'part ids index a 64-entry uniform array in the shaders (and one byte when picking)');
+  assert.ok(PARTS.length <= 128, 'part ids index a 128-bit mask in the shaders (and one byte when picking)');
   assert.equal(Object.keys(PART_ID).length, PARTS.length, 'part keys are unique');
 });
 

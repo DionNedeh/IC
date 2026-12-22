@@ -69,6 +69,19 @@ button[aria-pressed="true"], button[aria-expanded="true"] { color: var(--accent)
 #btn-reset { margin-top: 5px; position: relative; }
 #btn-reset::before { position: absolute; content: ""; top: -5px; width: 75%; height: 1px; background: var(--line); }
 
+/* The way to the site's other page: in the toolbar, and at the end of some tour cards. */
+.page-link {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px; border-radius: 8px; text-decoration: none;
+  font: 600 13px/1.25 "Segoe UI", system-ui, sans-serif; color: #07222b; background: var(--accent); transition: background .16s;
+}
+.page-link:hover { background: #a0f8fb; }
+.tools .page-link { height: 36px; padding: 0 13px; margin-right: 4px; white-space: nowrap; }
+.card-body .page-link, .inspect .page-link { min-height: 40px; margin: 12px 0 6px; padding: 8px 13px; }
+.card-body .page-link { width: 100%; }
+
+/* Without WebGL 2 there is nothing to steer. */
+.no-model :is(.views, .zoom, #btn-labels, #btn-still, #btn-locate, #callouts) { display: none; }
+
 /* Guided tour */
 .card, .help, .model-panel, .inspect, .advisory-inner, #tour-list {
   background: linear-gradient(123deg, #182f4055, transparent 55%), var(--panel);
@@ -131,7 +144,7 @@ button[aria-pressed="true"], button[aria-expanded="true"] { color: var(--accent)
 .transport, .legend, .timeline-caption { display: flex; align-items: center; gap: 10px; }
 .transport .play { flex: 1; }
 #speed { padding: 10px 6px; }
-#btn-demo, #btn-cooling { width: 100%; margin-bottom: 13px; }
+#btn-toggle { width: 100%; margin-bottom: 13px; }
 .timeline-caption { justify-content: space-between; color: var(--muted); font-size: 12px; margin: 12px 0 2px; }
 #elapsed { font: 12px var(--mono); color: var(--body); }
 .scrub { display: block; width: 100%; margin: 0; height: 24px; accent-color: var(--accent); cursor: pointer; }
@@ -140,6 +153,13 @@ button[aria-pressed="true"], button[aria-expanded="true"] { color: var(--accent)
 .legend .steam::before { background: #ffac57; }
 .legend .water::before { background: #5ba9ff; }
 .legend .air::before { background: #8afacb; }
+/* The whole plant's flows, in the colours of plant/flows.js. */
+.legend .primary::before { background: #ff8a3d; }
+.legend .steam-white::before { background: #eef4ff; }
+.legend .cooling::before { background: #35d9ae; }
+.legend .power::before { background: #ffd93a; }
+.legend .borated::before { background: #b99bff; }
+.legend .glow::before { background: #8fe6ff; }
 .steps { padding: 0; list-style: none; counter-reset: step; margin: 8px 0; }
 .steps li { position: relative; counter-increment: step; }
 .steps li + li::before { content: ""; position: absolute; top: -15px; height: 25px; left: 17px; width: 1px; background: var(--line); }
@@ -458,6 +478,7 @@ button[aria-pressed="true"], button[aria-expanded="true"] { color: var(--accent)
 @media (max-width: 970px), (max-height: 520px) {
   .tools button span, .wide { display: none; }
   .tools button { padding: 0; width: 36px; }
+  .tools .page-link { padding: 0 10px; }
   .views button { font-size: 12px; gap: 5px; }
   .views .icon { display: none; }
   .brand { top: 14px; }
@@ -495,6 +516,8 @@ button[aria-pressed="true"], button[aria-expanded="true"] { color: var(--accent)
   .brand-mark { width: 24px; height: 27px; }
   .brand-text { font-size: 14px; }
   .tools { right: 8px; top: max(7px, env(safe-area-inset-top)); padding: 2px; gap: 0; }
+  /* The toolbar is full here, so the link gets a place of its own under the title. */
+  .tools .page-link { position: fixed; left: 10px; top: calc(max(7px, env(safe-area-inset-top)) + 46px); height: 32px; margin: 0; box-shadow: 0 4px 16px #04111c66; }
   .card, .card.collapsed, .inspect {
     top: auto; transform: none; bottom: max(10px, env(safe-area-inset-bottom)); left: 10px; right: 10px; width: auto;
     height: min(39dvh, 375px); max-height: none; padding: 10px 15px 12px;
@@ -515,6 +538,7 @@ button[aria-pressed="true"], button[aria-expanded="true"] { color: var(--accent)
   .inspecting .zoom { right: 7px; }
   .inspect { height: calc(var(--sheet) - 10px); max-height: 44dvh; }
   .model-panel, .help, .gpu-note { top: 54px; left: 10px; right: 10px; width: auto; max-height: calc(100dvh - 68px); transform: none; overflow-y: auto; }
+  #no-model { top: 94px; } /* clear of the link under the title */
   .stats { top: 54px; font-size: 10px; }
   .reader { grid: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
   .reader-head { flex-wrap: wrap; gap: 8px 12px; padding: max(10px, env(safe-area-inset-top)) 14px 10px; }

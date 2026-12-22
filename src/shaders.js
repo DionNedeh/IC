@@ -16,12 +16,13 @@ layout(location=0) in vec3 aPos;
 layout(location=2) in float aFlag;
 layout(location=3) in mat4 aInst;
 uniform mat4 uVP;
-uniform float uHide[64]; // 1 for every part id whose layer is switched off
+uniform highp uvec4 uHide; // one bit for every part id, set if its layer is switched off
 invariant gl_Position;
 void main() {
   vec4 w = aInst * vec4(aPos, 1.0);
   gl_Position = uVP * w;
-  if (uHide[int(aFlag * 0.5 + 0.25)] > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // hidden layer: outside the clip volume
+  uint id = uint(aFlag * 0.5 + 0.25);
+  if (((uHide[id >> 5u] >> (id & 31u)) & 1u) != 0u) gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // hidden layer: outside the clip volume
 }`;
 
 export const DEPTH_FS = `#version 300 es
@@ -34,7 +35,7 @@ layout(location=1) in vec3 aNrm;
 layout(location=2) in float aFlag;
 layout(location=3) in mat4 aInst;
 uniform mat4 uVP;
-uniform float uHide[64];
+uniform highp uvec4 uHide;
 invariant gl_Position;
 out vec3 vW;
 out vec3 vN;
@@ -47,7 +48,8 @@ void main() {
   vObj = aPos;
   vFlag = aFlag;
   gl_Position = uVP * w;
-  if (uHide[int(aFlag * 0.5 + 0.25)] > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // hidden layer: outside the clip volume
+  uint id = uint(aFlag * 0.5 + 0.25);
+  if (((uHide[id >> 5u] >> (id & 31u)) & 1u) != 0u) gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // hidden layer: outside the clip volume
 }`;
 
 export const MAIN_FS = `#version 300 es
@@ -88,6 +90,8 @@ uniform float uLDR;
 uniform float uExposure;
 uniform float uSel; // id of the selected part, or -1
 uniform float uFlowTime;
+uniform float uAlpha;
+uniform vec4 uFloor; // grid spacing, the two radii it fades between, radius of the dimension ring
 
 const float PI = 3.14159265;
 
@@ -202,30 +206,31 @@ void main() {
   float rough = uRough;
   float metal = uMetal;
   vec3 emis = uEmis;
-  float alpha = 1.0;
+  float alpha = uAlpha;
   float flag = floor(vFlag + 0.5);
   float cut = mod(flag, 2.0);
   float pid = floor(flag * 0.5);
   float coatMul = 1.0;
 
+#ifndef PLAIN
   if (uType == 5) {
     // A matte drafting surface. Filter the lines to a pixel and fade them at
     // grazing angles. No environment reflections or material noise on the floor.
     float r = length(vW.xz);
-    vec2 coord = vW.xz / 5.0;
+    vec2 coord = vW.xz / uFloor.x;
     vec2 width = max(fwidth(coord), vec2(0.0001));
     vec2 grid = (1.0 - smoothstep(vec2(0.0), width, abs(fract(coord + 0.5) - 0.5)))
               * (1.0 - smoothstep(vec2(0.12), vec2(0.45), width));
     float fw = max(fwidth(r), 0.01);
-    float ring = 1.0 - smoothstep(0.0, fw, min(abs(r - 23.7), abs(r - 25.0)));
+    float ring = 1.0 - smoothstep(0.0, fw, min(abs(r - uFloor.w), abs(r - uFloor.w - 1.3)));
     float angle = atan(vW.x, vW.z) * (90.0 / PI);
     float ticks = (1.0 - smoothstep(0.0, fwidth(angle) + 0.01, abs(fract(angle + 0.5) - 0.5)))
-                * (1.0 - smoothstep(0.15, 0.15 + fw, abs(r - 24.7)));
+                * (1.0 - smoothstep(0.15, 0.15 + fw, abs(r - uFloor.w - 1.0)));
     float light = shadowKey(vW, N);
     vec3 c = uBase * (0.42 + 0.58 * light) + vec3(0.008, 0.017, 0.022) * max(grid.x, grid.y);
-    c += vec3(0.022, 0.075, 0.095) * (ring + ticks) * (1.0 - smoothstep(0.4, 1.4, fw));
+    c += vec3(0.022, 0.075, 0.095) * (ring + ticks) * (1.0 - smoothstep(0.4, 1.4, fw)) * step(0.5, uFloor.w);
     if (uLDR > 0.5) c = pow(aces(c * uExposure), vec3(1.0 / 2.2));
-    outColor = vec4(c, 1.0 - smoothstep(32.0, 95.0, r));
+    outColor = vec4(c, 1.0 - smoothstep(uFloor.y, uFloor.z, r));
     return;
   }
   if (uType == 1 || uType == 2) {
@@ -322,7 +327,59 @@ void main() {
                       (1.0 - smoothstep(0.02 + fwa * 0.5, 0.05 + fwa * 1.5, da)) * step(fwa, 0.4));
     albedo *= 1.0 - 0.2 * joint * clamp(1.0 - fwy * 6.0, 0.0, 1.0);
   }
+#ifdef SITE
+  // Surfaces that only the whole-plant model has.
+  else if (uType == 10) {
+    // Profiled metal cladding: upright ribs, and a lap between sheets.
+    float u = (abs(vN.x) > abs(vN.z) ? vW.z : vW.x) / 0.9, fw = fwidth(u);
+    float rib = smoothstep(0.30, 0.36, abs(fract(u) - 0.5));
+    float v = vW.y / 6.4, fv = fwidth(v), lap = 1.0 - smoothstep(0.004 + fv, 0.010 + 2.0 * fv, min(fract(v), 1.0 - fract(v)));
+    albedo *= 1.0 - (0.22 * mix(rib, 0.3, clamp(fw * 2.0, 0.0, 1.0)) + 0.2 * lap) * (1.0 - abs(vN.y));
+  } else if (uType == 11) {
+    // A fuel assembly: 17 rods to a side, held by spacer grids.
+    float u = (abs(vN.x) > 0.5 ? vObj.z : vObj.x) / 0.0126 + 0.5, fw = fwidth(u);
+    float gap = smoothstep(0.26, 0.44, abs(fract(u) - 0.5));
+    float grid = 1.0 - smoothstep(0.03, 0.034, abs(fract((vObj.y - 0.1) / 0.522) - 0.5) * 0.522);
+    float dark = mix(gap, 0.35, clamp(fw * 1.6, 0.0, 1.0)) * (1.0 - grid) * step(abs(vN.y), 0.5);
+    albedo *= 1.0 - 0.72 * dark;
+    emis *= (1.0 - 0.6 * dark) * (1.0 - 0.75 * grid);
+  } else if (uType == 12) {
+    // Cooling tower: the concrete was cast in lifts, on a form with upright joints.
+    float n1 = noise(vW * 0.09) * 0.7 + noise(vW * 0.5) * 0.3;
+    albedo *= 0.82 + 0.3 * n1;
+    float fy = vW.y / 3.0, fwy = fwidth(fy), lift = 1.0 - smoothstep(0.01 + fwy * 0.5, 0.03 + fwy * 1.5, min(fract(fy), 1.0 - fract(fy)));
+    float fa = atan(vObj.x, vObj.z) * 20.0, fwa = fwidth(fa);
+    float joint = (1.0 - smoothstep(0.01 + fwa * 0.5, 0.03 + fwa * 1.5, min(fract(fa), 1.0 - fract(fa)))) * step(fwa, 0.4);
+    albedo *= 1.0 - 0.16 * max(lift, 0.7 * joint) * clamp(1.0 - fwy * 3.0, 0.0, 1.0);
+  } else if (uType == 13) {
+    // Seen end on: a bundle of tubes, or the layers of a cooling tower's fill.
+    vec2 q = (abs(vN.x) > 0.5 ? vW.zy : abs(vN.y) > 0.5 ? vW.xz : vW.xy) / 0.16;
+    q.x += 0.5 * mod(floor(q.y), 2.0);
+    float fw = max(fwidth(q.x), fwidth(q.y)), hole = 1.0 - smoothstep(0.30 - fw, 0.30 + fw, length(fract(q) - 0.5));
+    albedo *= 1.0 - 0.7 * mix(hole, 0.3, clamp(fw * 1.5, 0.0, 1.0));
+  } else if (uType == 14) {
+    // Open water. The ripples are left out where they would be finer than a pixel.
+    float r = length(vW.xz), far = clamp(1.0 - fwidth(vW.x + vW.z) * 1.2, 0.0, 1.0), t = uFlowTime * 0.8;
+    vec2 wave = sin(vW.xz * vec2(0.9, 1.7) + vec2(t, -t * 0.7)) + cos(vW.zx * vec2(1.3, 0.55) + vec2(t * 0.6, t));
+    N = normalize(vec3(wave.x * 0.035 * far, 1.0, wave.y * 0.035 * far));
+    albedo *= 0.85 + 0.3 * noise(vec3(vW.x * 0.03 - t * 0.02, 0.0, vW.z * 0.12));
+    alpha = 0.8 * (1.0 - smoothstep(uFloor.y, uFloor.z, r));
+  } else if (uType == 15) {
+    // Earth, with darker layers in the cut faces.
+    float bed = noise(vec3(vW.x * 0.12, vW.y * 1.1, vW.z * 0.12));
+    albedo *= 0.75 + 0.5 * bed;
+  } else if (uType == 16) {
+    // Instrument panels: rows of meters and lamps, each cell drawn from its own number.
+    vec2 q = (abs(vN.x) > 0.5 ? vW.zy : abs(vN.y) > 0.5 ? vW.xz : vW.xy) / vec2(0.17, 0.14), cell = floor(q), f = fract(q) - 0.5;
+    float fw = max(fwidth(q.x), fwidth(q.y)), pick = hash(vec3(cell, 3.0));
+    float on = (1.0 - smoothstep(0.26 - fw, 0.30 + fw, max(abs(f.x), abs(f.y) * 1.25))) * clamp(1.4 - fw * 1.4, 0.0, 1.0);
+    vec3 lit = pick < 0.07 ? vec3(0.10, 0.85, 0.35) : pick < 0.10 ? vec3(1.0, 0.16, 0.08) : pick < 0.14 ? vec3(1.0, 0.62, 0.12) : pick < 0.52 ? vec3(0.24, 0.42, 0.50) : vec3(0.02);
+    emis += lit * on * 0.55;
+    albedo = mix(albedo, vec3(0.10, 0.14, 0.17), on);
+  }
+#endif
 
+#endif
   if (cut > 0.5) {
     // Section faces: flat, pale, lightly hatched.
     float h = fract((length(vW.xz) + vW.y) / 0.45);
@@ -426,6 +483,7 @@ layout(location=1) in vec4 aCol;
 layout(location=2) in float aSize;
 uniform mat4 uVP;
 uniform float uPx;
+uniform float uFade;
 out vec4 vCol;
 flat out vec2 vFall;
 void main() {
@@ -437,7 +495,7 @@ void main() {
     vec2 d = (uVP[1].xy - gl_Position.xy * uVP[1].w / gl_Position.w) * vec2(-1.0, 1.0);
     vFall = d / max(length(d), 0.2);
   }
-  vCol = aCol;
+  vCol = vec4(aCol.rgb, aCol.a * uFade);
 }`;
 
 export const POINT_FS = `#version 300 es
@@ -463,13 +521,14 @@ layout(location=0) in vec3 aPos;
 layout(location=2) in float aFlag;
 layout(location=3) in mat4 aInst;
 uniform mat4 uVP;
-uniform float uHide[64];
+uniform highp uvec4 uHide;
 flat out float vId;
 void main() {
   vec4 w = aInst * vec4(aPos, 1.0);
   vId = floor(aFlag * 0.5 + 0.25);
   gl_Position = uVP * w;
-  if (uHide[int(aFlag * 0.5 + 0.25)] > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // hidden layer: outside the clip volume
+  uint id = uint(aFlag * 0.5 + 0.25);
+  if (((uHide[id >> 5u] >> (id & 31u)) & 1u) != 0u) gl_Position = vec4(0.0, 0.0, 2.0, 1.0); // hidden layer: outside the clip volume
 }`;
 
 export const PICK_FS = `#version 300 es
@@ -485,14 +544,15 @@ layout(location=0) in vec3 aPos;
 layout(location=2) in float aFlag;
 layout(location=3) in mat4 aInst;
 uniform mat4 uVP;
-uniform float uHide[64];
+uniform highp uvec4 uHide;
 uniform float uSel;
 void main() {
   vec4 w = aInst * vec4(aPos, 1.0);
   gl_Position = uVP * w;
   float id = floor(aFlag * 0.5 + 0.25);
   // Anything that is not the selected part, or is hidden, is thrown away here.
-  if (abs(id - uSel) > 0.5 || uHide[int(id)] > 0.5) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+  uint bit = uint(id);
+  if (abs(id - uSel) > 0.5 || ((uHide[bit >> 5u] >> (bit & 31u)) & 1u) != 0u) gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
 }`;
 
 export const FLAT_FS = `#version 300 es

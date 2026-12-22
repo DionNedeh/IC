@@ -15,9 +15,16 @@
 //  - A render scale applied through the viewport, so resolution can change
 //    from one frame to the next without reallocating any buffer.
 //  - Part picking (one pixel, on demand) and a highlight for the selected part.
+//  - Every pass skips what it cannot see: clusters outside its view, the back
+//    faces of closed solids, hidden layers, and details too small to show
+//    (batch.js).
+//
+// The renderer knows nothing of what it draws. The page tells it the extent of
+// the scene and what the floor looks like through setScene().
 
 import { MAIN_VS, MAIN_FS, DEPTH_VS, DEPTH_FS, FULLSCREEN_VS, BG_FS, COPY_FS, FINAL_FS, POINT_VS, POINT_FS, PICK_VS, PICK_FS, GHOST_VS, FLAT_FS } from './shaders.js';
 import { DEG, m4, mul, chain, translate, scale, lookAt, ortho, norm, cross, mulS, add, halton } from './math.js';
+import { packVertices, clusterMesh, clusterInstances, hasMirror, frustum, boxVisible, boxDistance } from './batch.js';
 
 export class UserError extends Error {}
 
@@ -35,9 +42,11 @@ const KEY_DIR = dirFrom(52, 40);
 const RIM_DIR = dirFrom(-140, 26);
 const STRIP_DIR = dirFrom(-48, 18);
 const STATIC_SKY = [dirFrom(15, 52), dirFrom(140, 42), dirFrom(-105, 46), dirFrom(-25, 78)];
+export const MAX_PARTS = 128; // part ids are looked up in a 128-bit mask
 
 export class Renderer {
-  constructor(canvas) {
+  /** `defines` switches on parts of the main shader that only some pages need. */
+  constructor(canvas, { defines = [] } = {}) {
     const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new UserError('This experience needs WebGL 2, which this browser or device did not provide.');
     this.gl = gl;
@@ -58,8 +67,11 @@ export class Renderer {
     this.keySize = Math.min(maxTex, light ? 2048 : 4096);
     this.skySize = light ? 512 : 1024;
 
+    const withDefines = (names) => MAIN_FS.replace('\n', '\n' + names.map((name) => `#define ${name}\n`).join(''));
     this.progs = {
-      main: this._program(MAIN_VS, MAIN_FS, 'main'),
+      main: this._program(MAIN_VS, withDefines(defines), 'main'),
+      // The same shader without the drawn-on patterns, for the many surfaces that have none.
+      plain: this._program(MAIN_VS, withDefines(['PLAIN']), 'plain'),
       depth: this._program(DEPTH_VS, DEPTH_FS, 'depth'),
       bg: this._program(FULLSCREEN_VS, BG_FS, 'background'),
       copy: this._program(FULLSCREEN_VS, COPY_FS, 'copy'),
@@ -78,6 +90,7 @@ export class Renderer {
     this.height = 0;
     this.targets = null;
     this.mapsState = 'none';
+    this.setScene({});
     this.points = null;
     this.pointCount = 0;
     this.flowTime = 0;
@@ -93,7 +106,9 @@ export class Renderer {
     this._skyB = new Float32Array(4);
     this.selected = -1; // part id to highlight, or -1
     this.ghost = true; // also tint the selected part where it is behind something
-    this.hidden = new Float32Array(64); // 1 for each part id whose layer is switched off
+    this.hidden = new Uint8Array(MAX_PARTS); // 1 for each part id whose layer is switched off
+    this._hideBits = new Uint32Array(4); // the same, a bit to a part, as the shaders read it
+    this._planes = new Float32Array(24);
     this.geometryBytes = 0;
     this.stats = { triangles: 0, draws: 0 }; // work submitted by the last frame
 
@@ -177,6 +192,37 @@ export class Renderer {
     return { p, u: (name) => { if (!cache.has(name)) cache.set(name, gl.getUniformLocation(p, name)); return cache.get(name); } };
   }
 
+  // ---- scene ----------------------------------------------------------------
+  /**
+   * bounds: opposite corners of everything that casts a shadow. ground: its
+   * height. floor: the grid spacing, the two radii between which the floor fades
+   * out, and the radius of a dimension ring (0 for none).
+   */
+  setScene({ bounds = [[-23, -1.6, -27], [34, 62, 23]], ground = -1.5, floor = {} }) {
+    this.scene = { bounds, ground, floor: { grid: 5, fade: [32, 95], ring: 0, ...floor } };
+    this.focus = this.exactFocus = null;
+    this.mapsState = 'none';
+  }
+  /**
+   * Concentrates the shadow maps on what the camera is looking at. On a wide
+   * site one map would otherwise have to cover every building at once. Casters
+   * outside the circle still count if their shadow falls into it.
+   *
+   * Call it for every frame: maps with room to spare are kept while the camera
+   * moves inside them, and only drawn again when it leaves or has come much
+   * closer. The samples of a picture at rest always use the exact circle.
+   */
+  setFocus(centre, radius) {
+    this.exactFocus = { centre, radius };
+    const f = this.focus;
+    if (f) {
+      const off = Math.hypot(centre[0] - f.centre[0], centre[1] - f.centre[1], centre[2] - f.centre[2]);
+      if (off + radius * 0.8 <= f.radius && f.radius <= radius * 2) return;
+    }
+    this.focus = { centre: [...centre], radius: radius * 1.3 };
+    this.mapsState = 'none';
+  }
+
   // ---- geometry -------------------------------------------------------------
   setMaterials(table) {
     this.materials = {};
@@ -190,17 +236,19 @@ export class Renderer {
         coat: m.coat ?? 0,
         emis: m.emis ?? [0, 0, 0],
         type: m.type ?? 0,
-        shadow: m.shadow !== false,
+        alpha: m.alpha ?? 1, // below 1 the surface is see-through: it casts no shadow and cannot be picked
+        shadow: m.shadow !== false && !(m.alpha < 1),
       };
     }
   }
 
   /**
-   * Uploads a part. `lods` is an optional list of meshes, finest first, that
-   * share one set of instance matrices; `cull` enables back-face culling and is
-   * only safe for closed solids whose faces all wind outwards.
+   * Uploads a batch: a mesh in one material, or `lods`, a list of meshes, finest
+   * first, that share one set of instance matrices. `fine` is the size in metres
+   * of the largest thing in a batch of small details, which are left out where
+   * they would come out smaller than a pixel.
    */
-  addMesh({ name, material, mesh, lods, matrices, cull = false }) {
+  addMesh({ name, material, mesh, lods, matrices, fine = 0 }) {
     const gl = this.gl;
     const inst = matrices || m4();
     const ibuf = gl.createBuffer();
@@ -208,45 +256,53 @@ export class Renderer {
     gl.bufferData(gl.ARRAY_BUFFER, inst, matrices ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW);
     this.geometryBytes += inst.byteLength;
 
+    const buffer = (target, data) => {
+      const b = gl.createBuffer();
+      gl.bindBuffer(target, b);
+      gl.bufferData(target, data, gl.STATIC_DRAW);
+      this.geometryBytes += data.byteLength;
+      return b;
+    };
+    const box = new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
     const levels = (lods || [mesh]).map((lod) => {
-      const count = lod.pos.length / 3;
-      const inter = new Float32Array(count * 7);
-      for (let i = 0; i < count; i++) {
-        inter[i * 7] = lod.pos[i * 3];
-        inter[i * 7 + 1] = lod.pos[i * 3 + 1];
-        inter[i * 7 + 2] = lod.pos[i * 3 + 2];
-        inter[i * 7 + 3] = lod.nrm[i * 3];
-        inter[i * 7 + 4] = lod.nrm[i * 3 + 1];
-        inter[i * 7 + 5] = lod.nrm[i * 3 + 2];
-        inter[i * 7 + 6] = lod.flag[i];
-      }
-      const vao = gl.createVertexArray();
-      gl.bindVertexArray(vao);
-      const vbo = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-      gl.bufferData(gl.ARRAY_BUFFER, inter, gl.STATIC_DRAW);
-      gl.enableVertexAttribArray(0);
-      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 28, 0);
-      gl.enableVertexAttribArray(1);
-      gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 28, 12);
-      gl.enableVertexAttribArray(2);
-      gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 28, 24);
-      const ibo = gl.createBuffer();
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, lod.idx, gl.STATIC_DRAW);
-      gl.bindBuffer(gl.ARRAY_BUFFER, ibuf);
-      for (let c = 0; c < 4; c++) {
-        gl.enableVertexAttribArray(3 + c);
-        gl.vertexAttribPointer(3 + c, 4, gl.FLOAT, false, 64, c * 16);
-        gl.vertexAttribDivisor(3 + c, 1);
-      }
       gl.bindVertexArray(null);
-      this.geometryBytes += inter.byteLength + lod.idx.byteLength;
-      return { vao, indexCount: lod.idx.length };
+      const packed = packVertices(lod), { idx, clusters } = clusterMesh(lod);
+      const shape = buffer(gl.ARRAY_BUFFER, packed.shape), normals = buffer(gl.ARRAY_BUFFER, packed.normals);
+      const ibo = buffer(gl.ELEMENT_ARRAY_BUFFER, idx);
+      for (const c of clusters) for (let k = 0; k < 3; k++) {
+        box[k] = Math.min(box[k], c.box[k]);
+        box[k + 3] = Math.max(box[k + 3], c.box[k + 3]);
+      }
+      return { shape, normals, ibo, clusters, vaos: [], indexCount: idx.length, type: idx.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, bytes: idx.BYTES_PER_ELEMENT };
     });
     const parts = new Set();
     for (const f of (lods || [mesh])[0].flag) parts.add(Math.floor(f / 2));
-    const entry = { name, material, levels, lod: 0, cull, ibuf, instances: inst.length / 16, parts };
+    const groups = matrices ? clusterInstances(box, inst) : [{ start: 0, count: 1, box }];
+    // One vertex array for each cluster of instances, because WebGL cannot start drawing part-way through them.
+    for (const level of levels) {
+      for (const { start } of groups) {
+        const vao = gl.createVertexArray();
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER, level.shape);
+        gl.enableVertexAttribArray(0);
+        gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 16, 0);
+        gl.enableVertexAttribArray(2);
+        gl.vertexAttribPointer(2, 1, gl.UNSIGNED_SHORT, false, 16, 12);
+        gl.bindBuffer(gl.ARRAY_BUFFER, level.normals);
+        gl.enableVertexAttribArray(1);
+        gl.vertexAttribPointer(1, 4, gl.INT_2_10_10_10_REV, true, 4, 0);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, level.ibo);
+        gl.bindBuffer(gl.ARRAY_BUFFER, ibuf);
+        for (let c = 0; c < 4; c++) {
+          gl.enableVertexAttribArray(3 + c);
+          gl.vertexAttribPointer(3 + c, 4, gl.FLOAT, false, 64, start * 64 + c * 16);
+          gl.vertexAttribDivisor(3 + c, 1);
+        }
+        level.vaos.push(vao);
+      }
+      gl.bindVertexArray(null);
+    }
+    const entry = { name, material, levels, lod: 0, ibuf, box, groups, parts, fine, matrices, instances: inst.length / 16, cull: !matrices || !hasMirror(inst), hidden: false, runs: [] };
     this.meshes.push(entry);
     this.mapsState = 'none';
     return entry;
@@ -255,46 +311,102 @@ export class Renderer {
   /** Hides the given part ids (an iterable) everywhere: picture, shadows and picking. */
   setHidden(ids) {
     this.hidden.fill(0);
-    for (const id of ids) if (id > 0 && id < this.hidden.length) this.hidden[id] = 1;
+    this._hideBits.fill(0);
+    for (const id of ids) if (id > 0 && id < MAX_PARTS) {
+      this.hidden[id] = 1;
+      this._hideBits[id >> 5] |= 1 << (id & 31);
+    }
     // Skip entire batches (especially the instanced baskets) when all their
-    // parts are off. Batches containing multiple parts still use the vertex mask.
+    // parts are off, and clusters likewise. Clusters containing several parts
+    // still use the vertex mask.
     for (const m of this.meshes) m.hidden = [...m.parts].every((id) => this.hidden[id]);
     this.mapsState = 'none';
   }
 
-  /** Chooses which level of detail a part is drawn with. Shadow maps follow. */
+  /** Chooses which level of detail a part is drawn with. Shadow maps follow, but never use the finest. */
   setLod(entry, lod) {
     lod = Math.max(0, Math.min(entry.levels.length - 1, lod));
     if (entry.lod === lod) return false;
+    if (this._shadowLod(entry, lod) !== this._shadowLod(entry)) this.mapsState = 'none';
     entry.lod = lod;
-    this.mapsState = 'none';
     return true;
   }
+  _shadowLod(entry, lod = entry.lod) {
+    return Math.min(entry.levels.length - 1, Math.max(1, lod));
+  }
 
-  /** Issues the draw call for a part at its current level of detail. */
+  /**
+   * Works out what each batch has to draw for a view-projection matrix, as runs
+   * of indices (or of instances). `eye` and `pxPerMetre`, the size in pixels of
+   * one metre at a distance of one metre, allow small details to be left out;
+   * `only` limits it to the clusters that hold one part.
+   */
+  _cull(vp, { forShadow = false, eye = null, pxPerMetre = 0, only = 0 } = {}) {
+    const planes = frustum(vp, this._planes);
+    const hidden = this.hidden;
+    for (const m of this.meshes) {
+      const runs = m.runs;
+      runs.length = 0;
+      if (m.hidden || !boxVisible(planes, m.box) && !m.matrices) continue;
+      const level = m.levels[forShadow ? this._shadowLod(m) : m.lod];
+      const tooSmall = (box) => m.fine && eye && (m.fine * pxPerMetre) / Math.max(0.01, boxDistance(box, eye)) < 0.9;
+      const wanted = (c) => (only ? c.parts.includes(only) : c.parts.some((id) => !hidden[id]));
+      if (m.matrices) {
+        m.groups.forEach((g, i) => {
+          if (!boxVisible(planes, g.box) || tooSmall(g.box)) return;
+          const last = runs[runs.length - 1];
+          if (last && last.next === i) { last.instances += g.count; last.next++; }
+          else runs.push({ level, vao: level.vaos[i], start: 0, count: level.indexCount, open: !m.cull || level.clusters.some((c) => c.open), instances: g.count, next: i + 1 });
+        });
+        continue;
+      }
+      for (const c of level.clusters) {
+        if (!wanted(c) || !boxVisible(planes, c.box) || tooSmall(c.box)) continue;
+        const last = runs[runs.length - 1];
+        if (last && last.open === c.open && last.start + last.count === c.start) last.count += c.count;
+        else runs.push({ level, vao: level.vaos[0], start: c.start, count: c.count, open: c.open, instances: 1 });
+      }
+    }
+  }
+
+  /** Issues the draw calls that _cull() decided on for a batch. */
   _draw(m) {
-    if (m.hidden) return;
     const gl = this.gl;
-    const level = m.levels[m.lod];
-    if (m.cull) gl.enable(gl.CULL_FACE);
-    gl.bindVertexArray(level.vao);
-    gl.drawElementsInstanced(gl.TRIANGLES, level.indexCount, gl.UNSIGNED_INT, 0, m.instances);
-    if (m.cull) gl.disable(gl.CULL_FACE);
-    this.stats.triangles += (level.indexCount / 3) * m.instances;
-    this.stats.draws++;
+    for (const run of m.runs) {
+      if (run.open !== this._twoSided) {
+        this._twoSided = run.open;
+        if (run.open) gl.disable(gl.CULL_FACE);
+        else gl.enable(gl.CULL_FACE);
+      }
+      gl.bindVertexArray(run.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, run.count, run.level.type, run.start * run.level.bytes, run.instances);
+      this.stats.triangles += (run.count / 3) * run.instances;
+      this.stats.draws++;
+    }
+  }
+  /** Back faces are drawn again, as everything outside _draw() expects. */
+  _endDraws() {
+    this.gl.disable(this.gl.CULL_FACE);
+    this._twoSided = true;
   }
 
   updateInstances(entry, matrices) {
     const gl = this.gl;
     gl.bindBuffer(gl.ARRAY_BUFFER, entry.ibuf);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, matrices);
+    clusterInstances(entry.box, matrices, entry.groups);
   }
 
   /** Marks cached shadow maps as stale (call after moving shadow casters). */
   invalidateShadows() { this.mapsState = 'none'; }
 
-  setPoints(data, count) {
+  /**
+   * The flow particles, eight numbers each: position, colour, opacity and size.
+   * Those from `through` on also show faintly behind whatever hides them.
+   */
+  setPoints(data, count, through = count) {
     this.pointCount = count;
+    this.pointsThrough = through;
     if (!count) return; // WebGL interprets a zero-length subrange as the whole buffer.
     const gl = this.gl;
     if (!this.points) {
@@ -339,22 +451,29 @@ export class Renderer {
     gl.drawBuffers([gl.NONE]);
     gl.readBuffer(gl.NONE);
 
-    this.skyTex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.skyTex);
-    gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.DEPTH_COMPONENT24, this.skySize, this.skySize, 4);
-    depthParams(gl.TEXTURE_2D_ARRAY);
-    this.skyFbos = [];
-    for (let i = 0; i < 4; i++) {
-      const f = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, f);
-      gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, this.skyTex, 0, i);
-      gl.drawBuffers([gl.NONE]);
-      gl.readBuffer(gl.NONE);
-      this.skyFbos.push(f);
-    }
+    // Two sets of sky maps: a fixed one for moving frames, which is kept, and
+    // one that is drawn over with new directions for every refinement sample.
+    // Setting off again after a rest then costs no shadow passes at all.
+    const skySet = () => {
+      const tex = gl.createTexture(), fbos = [];
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+      gl.texStorage3D(gl.TEXTURE_2D_ARRAY, 1, gl.DEPTH_COMPONENT16, this.skySize, this.skySize, 4);
+      depthParams(gl.TEXTURE_2D_ARRAY);
+      for (let i = 0; i < 4; i++) {
+        const f = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+        gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, tex, 0, i);
+        gl.drawBuffers([gl.NONE]);
+        gl.readBuffer(gl.NONE);
+        fbos.push(f);
+      }
+      return { tex, fbos, lights: [null, null, null, null] };
+    };
+    this.fixedSky = skySet();
+    this.roamingSky = skySet();
+    this.sky = this.fixedSky;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     this.keyLight = null;
-    this.skyLights = [null, null, null, null];
   }
 
   _initPick() {
@@ -402,10 +521,13 @@ export class Renderer {
     const pr = this.progs.pick;
     gl.useProgram(pr.p);
     gl.uniformMatrix4fv(pr.u('uVP'), false, vp);
-    gl.uniform1fv(pr.u('uHide[0]'), this.hidden);
+    gl.uniform4uiv(pr.u('uHide'), this._hideBits);
     const kept = this.stats;
     this.stats = { triangles: 0, draws: 0 };
-    for (const m of this.meshes) if (this.materials[m.material]) this._draw(m);
+    this._cull(vp); // of a frustum one pixel wide, very little is left
+    for (const m of this.meshes) if (this.materials[m.material]?.alpha === 1) this._draw(m);
+    this._endDraws();
+    this.pickStats = this.stats;
     this.stats = kept;
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, this._pickPixel);
     gl.bindVertexArray(null);
@@ -417,7 +539,7 @@ export class Renderer {
   memoryEstimate() {
     const px = this.width * this.height, colour = this.hdr ? 8 : 4, n = Math.max(1, this.maxSamples);
     const targets = px * n * (colour + 4) + px * colour * 2;
-    const shadows = (this.keySize * this.keySize + 4 * this.skySize * this.skySize) * 4;
+    const shadows = this.keySize * this.keySize * 4 + 2 * 4 * this.skySize * this.skySize * 2;
     return targets + shadows + this.geometryBytes;
   }
 
@@ -478,9 +600,9 @@ export class Renderer {
   }
 
   // ---- shadows --------------------------------------------------------------
-  _fitLight(dir) {
+  _fitLight(dir, focus = this.focus) {
     const up = Math.abs(dir[1]) > 0.97 ? [0, 0, 1] : [0, 1, 0];
-    const view = lookAt(mulS(dir, 220), [0, 0, 0], up);
+    const view = lookAt(mulS(dir, 220), [0, 0, 0], up); // only the direction matters: the depth range is fitted below
     let min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9];
     const acc = (p) => {
       for (let k = 0; k < 3; k++) {
@@ -489,22 +611,31 @@ export class Renderer {
         if (v > max[k]) max[k] = v;
       }
     };
-    // The building, plus the outdoor tank and chillers that stand to its +X side.
-    for (const x of [-23, 34]) for (const z of [-27, 23]) for (const y of [-1.6, 62]) {
+    const { bounds: [low, high], ground } = this.scene;
+    const reach = (high[1] - ground) * 1.18; // how far a shadow is followed when the light is low
+    for (const x of [low[0], high[0]]) for (const z of [low[2], high[2]]) for (const y of [low[1], high[1]]) {
       const p = [x, y, z];
       acc(p);
       // Include the patch of ground this corner shadows (bounded for low sun angles).
-      const t = (y + 1.5) / Math.max(dir[1], 0.05);
+      const t = (y - ground) / Math.max(dir[1], 0.05);
       let sx = -dir[0] * t, sz = -dir[2] * t;
       const sl = Math.hypot(sx, sz);
-      if (sl > 75) { sx *= 75 / sl; sz *= 75 / sl; }
-      acc([x + sx, -1.5, z + sz]);
+      if (sl > reach) { sx *= reach / sl; sz *= reach / sl; }
+      acc([x + sx, ground, z + sz]);
+    }
+    if (focus) {
+      const [x, y, z] = focus.centre, r = focus.radius;
+      for (let k = 0; k < 2; k++) {
+        const v = view[k] * x + view[4 + k] * y + view[8 + k] * z + view[12 + k];
+        min[k] = Math.max(min[k], v - r);
+        max[k] = Math.min(max[k], v + r);
+      }
     }
     const near = -max[2] - 4, far = -min[2] + 4;
     const proj = ortho(min[0] - 1, max[0] + 1, min[1] - 1, max[1] + 1, near, far);
     const vp = mul(proj, view);
     const biasM = chain(translate(0.5, 0.5, 0.5), scale(0.5, 0.5, 0.5), vp);
-    return { dir, vp, biasM, range: far - near };
+    return { dir, vp, biasM, range: far - near, width: Math.max(max[0] - min[0], max[1] - min[1]) + 2 };
   }
 
   _renderDepth(fbo, size, light) {
@@ -522,43 +653,48 @@ export class Renderer {
     const pr = this.progs.depth;
     gl.useProgram(pr.p);
     gl.uniformMatrix4fv(pr.u('uVP'), false, light.vp);
-    gl.uniform1fv(pr.u('uHide[0]'), this.hidden);
+    gl.uniform4uiv(pr.u('uHide'), this._hideBits);
+    this._cull(light.vp, { forShadow: true });
     for (const m of this.meshes) {
       const mat = this.materials[m.material];
-      if (!mat || !mat.shadow) continue;
+      if (!mat || !mat.shadow || m.fine && m.fine < light.width / size) continue; // finer than the map can show
       this._draw(m);
     }
+    this._endDraws();
     gl.disable(gl.POLYGON_OFFSET_FILL);
     if (this._timerActive) this._timerActive.light = false;
   }
 
   _updateShadows(n) {
     if (n === 0) {
-      if (this.mapsState === 'static') return;
+      this.sky = this.fixedSky;
+      // The key map may still hold the last refinement sample's, whose direction
+      // is within two degrees of the fixed one: near enough to move with.
+      if (this.mapsState === 'ready') return;
       this.keyLight = this._fitLight(KEY_DIR);
       this._renderDepth(this.keyFbo, this.keySize, this.keyLight);
       for (let i = 0; i < 4; i++) {
-        this.skyLights[i] = this._fitLight(STATIC_SKY[i]);
-        this._renderDepth(this.skyFbos[i], this.skySize, this.skyLights[i]);
+        this.sky.lights[i] = this._fitLight(STATIC_SKY[i]);
+        this._renderDepth(this.sky.fbos[i], this.skySize, this.sky.lights[i]);
       }
-      this.mapsState = 'static';
+      this.mapsState = 'ready';
       return;
     }
+    this.sky = this.roamingSky;
     // Accumulating: area-light jitter for the key, fresh sky directions each frame.
     const u = norm(cross(KEY_DIR, [0, 1, 0])), v = cross(KEY_DIR, u);
     const r = 0.03 * Math.sqrt(halton(n, 5)), th = halton(n, 7) * Math.PI * 2;
     const kd = norm(add(KEY_DIR, add(mulS(u, r * Math.cos(th)), mulS(v, r * Math.sin(th)))));
-    this.keyLight = this._fitLight(kd);
+    this.keyLight = this._fitLight(kd, this.exactFocus);
     this._renderDepth(this.keyFbo, this.keySize, this.keyLight);
     const h2 = halton(n, 2), h3 = halton(n, 3);
     for (let i = 0; i < 4; i++) {
       const az = ((i + h2) / 4) * Math.PI * 2;
       const sinEl = 0.1 + 0.9 * ((i * 0.25 + h3 + ((n * 0.618034) % 1) * 0.25) % 1);
       const cosEl = Math.sqrt(1 - sinEl * sinEl);
-      this.skyLights[i] = this._fitLight([cosEl * Math.sin(az), sinEl, cosEl * Math.cos(az)]);
-      this._renderDepth(this.skyFbos[i], this.skySize, this.skyLights[i]);
+      this.sky.lights[i] = this._fitLight([cosEl * Math.sin(az), sinEl, cosEl * Math.cos(az)], this.exactFocus);
+      this._renderDepth(this.sky.fbos[i], this.skySize, this.sky.lights[i]);
     }
-    this.mapsState = 'jittered';
   }
 
   /**
@@ -586,10 +722,12 @@ export class Renderer {
     gl.depthFunc(gl.GREATER);
     gl.useProgram(ghost.p);
     gl.uniformMatrix4fv(ghost.u('uVP'), false, vp);
-    gl.uniform1fv(ghost.u('uHide[0]'), this.hidden);
+    gl.uniform4uiv(ghost.u('uHide'), this._hideBits);
     gl.uniform1f(ghost.u('uSel'), this.selected);
     gl.uniform4f(ghost.u('uColor'), 0, 0, 0, 0);
-    for (const m of this.meshes) if (m.parts.has(this.selected) && this.materials[m.material]) this._draw(m);
+    this._cull(vp, { only: this.selected });
+    for (const m of this.meshes) if (m.parts.has(this.selected) && this.materials[m.material]?.alpha === 1) this._draw(m);
+    this._endDraws();
 
     gl.disable(gl.DEPTH_TEST);
     gl.colorMask(true, true, true, false);
@@ -659,79 +797,105 @@ export class Renderer {
     gl.bindVertexArray(this.emptyVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
+    const pxPerMetre = (proj[5] * vh) / 2;
+    this._cull(vp, { eye: cam.pos, pxPerMetre });
+    const kind = (m) => {
+      const mat = this.materials[m.material];
+      return !mat || !m.runs.length ? 'none' : mat.type === 5 || mat.type === 14 ? 'floor' : mat.alpha < 1 ? 'clear' : 'opaque';
+    };
+    const floor = this.meshes.filter((m) => kind(m) === 'floor'), opaque = this.meshes.filter((m) => kind(m) === 'opaque'), clear = this.meshes.filter((m) => kind(m) === 'clear');
+
     // Depth pre-pass. The main fragment shader is expensive (nine shadow taps,
-    // noise, two environment lobes) and the cutaway stacks shells, structure
-    // and 1,620 baskets behind one another, so without this each visible pixel
-    // is shaded three to five times. Laying depth down first with a trivial
-    // shader means the main pass shades only the surface that ends up visible.
+    // noise, two environment lobes) and a cutaway stacks shells, structure and
+    // equipment behind one another, so without this each visible pixel is shaded
+    // several times. Laying depth down first with a trivial shader means the
+    // main pass shades only the surface that ends up visible.
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);
-    const isFloor = (m) => this.materials[m.material]?.type === 5;
     if (this.depthPrepass) {
       const dp = this.progs.depth;
       gl.useProgram(dp.p);
       gl.uniformMatrix4fv(dp.u('uVP'), false, vp);
-      gl.uniform1fv(dp.u('uHide[0]'), this.hidden);
+      gl.uniform4uiv(dp.u('uHide'), this._hideBits);
       gl.colorMask(false, false, false, false);
-      for (const m of this.meshes) if (this.materials[m.material] && !isFloor(m)) this._draw(m);
+      for (const m of opaque) this._draw(m);
       gl.colorMask(true, true, true, true);
     }
 
     // Scene.
-    const pr = this.progs.main;
-    gl.useProgram(pr.p);
-    gl.uniformMatrix4fv(pr.u('uVP'), false, vp);
-    gl.uniform3fv(pr.u('uCam'), cam.pos);
-    gl.uniform3fv(pr.u('uKeyDir'), this.keyLight.dir);
-    gl.uniform3f(pr.u('uKeyCol'), 2.45, 2.34, 2.18);
-    gl.uniform3fv(pr.u('uRimDir'), RIM_DIR);
-    gl.uniform3f(pr.u('uRimCol'), 0.55, 0.68, 0.9);
-    gl.uniform3fv(pr.u('uStripDir'), STRIP_DIR);
-    gl.uniformMatrix4fv(pr.u('uKeyM'), false, this.keyLight.biasM);
-    gl.uniform1f(pr.u('uKeyTexel'), 1 / this.keySize);
-    gl.uniform1f(pr.u('uKeyBias'), 0.035 / this.keyLight.range);
-    const sm = this._skyM, sd = this._skyD, sb = this._skyB;
+    const sm = this._skyM, sd = this._skyD, sb = this._skyB, lights = this.sky.lights;
     for (let i = 0; i < 4; i++) {
-      sm.set(this.skyLights[i].biasM, i * 16);
-      sd.set(this.skyLights[i].dir, i * 3);
-      sb[i] = 0.12 / this.skyLights[i].range;
+      sm.set(lights[i].biasM, i * 16);
+      sd.set(lights[i].dir, i * 3);
+      sb[i] = 0.12 / lights[i].range;
     }
-    gl.uniformMatrix4fv(pr.u('uSkyM[0]'), false, sm);
-    gl.uniform3fv(pr.u('uSkyDir[0]'), sd);
-    gl.uniform1fv(pr.u('uSkyBias[0]'), sb);
-    gl.uniform1f(pr.u('uLDR'), ldr);
-    gl.uniform1f(pr.u('uExposure'), this.exposure);
-    gl.uniform1f(pr.u('uSel'), this.selected > 0 ? this.selected : -1);
-    gl.uniform1f(pr.u('uFlowTime'), this.flowTime);
-    gl.uniform1fv(pr.u('uHide[0]'), this.hidden);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, this.keyTex);
-    gl.uniform1i(pr.u('uKeyMap'), 0);
     gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.skyTex);
-    gl.uniform1i(pr.u('uSkyMap'), 1);
-
+    gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.sky.tex);
+    let pr = null;
+    const use = (program) => {
+      if (pr === program) return;
+      const first = !started.has(program);
+      pr = program;
+      gl.useProgram(pr.p);
+      if (!first) return;
+      started.add(program);
+      gl.uniformMatrix4fv(pr.u('uVP'), false, vp);
+      gl.uniform3fv(pr.u('uCam'), cam.pos);
+      gl.uniform3fv(pr.u('uKeyDir'), this.keyLight.dir);
+      gl.uniform3f(pr.u('uKeyCol'), 2.45, 2.34, 2.18);
+      gl.uniform3fv(pr.u('uRimDir'), RIM_DIR);
+      gl.uniform3f(pr.u('uRimCol'), 0.55, 0.68, 0.9);
+      gl.uniform3fv(pr.u('uStripDir'), STRIP_DIR);
+      gl.uniformMatrix4fv(pr.u('uKeyM'), false, this.keyLight.biasM);
+      gl.uniform1f(pr.u('uKeyTexel'), 1 / this.keySize);
+      gl.uniform1f(pr.u('uKeyBias'), 0.035 / this.keyLight.range);
+      gl.uniformMatrix4fv(pr.u('uSkyM[0]'), false, sm);
+      gl.uniform3fv(pr.u('uSkyDir[0]'), sd);
+      gl.uniform1fv(pr.u('uSkyBias[0]'), sb);
+      gl.uniform1f(pr.u('uLDR'), ldr);
+      gl.uniform1f(pr.u('uExposure'), this.exposure);
+      gl.uniform1f(pr.u('uSel'), this.selected > 0 ? this.selected : -1);
+      gl.uniform1f(pr.u('uFlowTime'), this.flowTime);
+      gl.uniform4uiv(pr.u('uHide'), this._hideBits);
+      const { grid, fade, ring } = this.scene.floor;
+      gl.uniform4f(pr.u('uFloor'), grid, fade[0], fade[1], ring);
+      gl.uniform1i(pr.u('uKeyMap'), 0);
+      gl.uniform1i(pr.u('uSkyMap'), 1);
+    };
+    const started = new Set();
     const drawMesh = (m) => {
       const mat = this.materials[m.material];
-      if (!mat) return;
+      use(mat.type ? this.progs.main : this.progs.plain);
       gl.uniform3fv(pr.u('uBase'), mat.base);
       gl.uniform3fv(pr.u('uCut'), mat.cut);
       gl.uniform3fv(pr.u('uEmis'), mat.emis);
       gl.uniform1f(pr.u('uRough'), mat.rough);
       gl.uniform1f(pr.u('uMetal'), mat.metal);
       gl.uniform1f(pr.u('uCoat'), mat.coat);
+      gl.uniform1f(pr.u('uAlpha'), mat.alpha);
       gl.uniform1i(pr.u('uType'), mat.type);
       this._draw(m);
     };
     // The floor fades into the backdrop, so it is blended first.
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-    for (const m of this.meshes) if (isFloor(m)) drawMesh(m);
+    for (const m of floor) drawMesh(m);
     gl.disable(gl.BLEND);
     // Opaque depth is already final after the pre-pass, so it is only tested here.
     gl.depthMask(!this.depthPrepass);
-    for (const m of this.meshes) if (!isFloor(m)) drawMesh(m);
+    for (const m of opaque) if (!this.materials[m.material].type) drawMesh(m);
+    for (const m of opaque) if (this.materials[m.material].type) drawMesh(m);
+    if (clear.length) { // water and glass, over everything solid
+      gl.depthMask(false);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+      for (const m of clear) drawMesh(m);
+      gl.disable(gl.BLEND);
+    }
     gl.depthMask(true);
+    this._endDraws();
 
     if (this.ghost && this.selected > 0) this._drawGhost(vp);
 
@@ -746,6 +910,13 @@ export class Renderer {
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
       gl.depthMask(false);
       gl.bindVertexArray(this.points.vao);
+      if (this.pointsThrough < this.pointCount) {
+        gl.uniform1f(pp.u('uFade'), 0.3);
+        gl.disable(gl.DEPTH_TEST);
+        gl.drawArrays(gl.POINTS, this.pointsThrough, this.pointCount - this.pointsThrough);
+        gl.enable(gl.DEPTH_TEST);
+      }
+      gl.uniform1f(pp.u('uFade'), 1);
       gl.drawArrays(gl.POINTS, 0, this.pointCount);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
@@ -757,6 +928,8 @@ export class Renderer {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.ms);
     gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.res);
     gl.blitFramebuffer(0, 0, vw, vh, 0, 0, vw, vh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    // The multisampled copy is finished with. Saying so spares phones from writing it out to memory.
+    gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, t.acc);
     gl.disable(gl.DEPTH_TEST);

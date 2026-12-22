@@ -10,6 +10,14 @@ An interactive 3D model of a nuclear power plant **ice condenser containment**, 
 
 It is plain static files: no build step, no dependencies, no downloaded assets. Every surface is generated from code when the page loads.
 
+## The whole plant
+
+**Whole plant**, at the top of the page, opens a second cutaway: <https://dionnedeh.github.io/IC/plant/>. It covers the power station that the ice condenser belongs to, in the same way and in as much detail. It has 22 tour stops, 107 parts to identify, 13 layers and a handbook of 13 chapters, from the fuel and the reactor through the turbines, the generator and the switchyard to the cooling tower, the river, the control room, the emergency diesels, the fuel pool and the dry casks. Thirteen of the stops can be set in motion, and two more play through a sequence: what happens when the plant loses the grid, and the way of one fuel assembly from the core to storage. **Ice condenser** at the top of that page leads back here.
+
+[![The whole plant, cut open along the front](screenshots/plant-01-overview.png)](https://dionnedeh.github.io/IC/plant/)
+
+It is described in [plant/README.md](plant/README.md), with what is simplified in it, what was checked, and its own list of 205 sources. The rest of this file is about the ice condenser page and the code that both share.
+
 ## Run it
 
 The quickest way is the hosted copy at <https://dionnedeh.github.io/IC/>, which GitHub Pages serves from the `main` branch of this repository. To run your own copy:
@@ -20,7 +28,7 @@ The page uses JavaScript modules, so it has to be served over http. Opening `ind
 python -m http.server 8000
 ```
 
-Then open <http://localhost:8000/>.
+Then open <http://localhost:8000/>, or <http://localhost:8000/plant/> for the whole plant.
 
 It needs a browser with WebGL 2 (current Chrome, Edge, Firefox or Safari). Nothing is fetched from the network at run time; the reference links leave the page only when you click one.
 
@@ -184,30 +192,35 @@ The scene uses 403,196 triangles at the finest basket detail and 254,156 at the 
 
 ## Source files (everything is editable text)
 
-There are no binary model or texture assets. The code below is the model source.
+There are no binary model or texture assets. The code below is the model source. The files of the whole-plant page are in `plant/` and [listed there](plant/README.md#source-files); it uses the shell, the renderer and the handbook from here.
 
 | File | Role |
 | --- | --- |
 | `src/plant.js` | **The model.** Dimensions, materials, the list of identifiable parts, and every piece of geometry. |
+| `src/materials.js`, `src/figure.js` | The materials and the human figure that both pages use. |
 | `src/geometry.js` | Mesh builder: lathed profiles with wall thickness and capped section faces, annular sectors, filleted tubes, prisms, cylinders. |
-| `src/content.js` | Tour text, figures, camera stops, callouts, part descriptions and views, layer definitions, the reference list and the advisory. |
+| `src/content.js` | Tour text, figures, camera stops, callouts, part descriptions and views, layer definitions and the advisory. |
+| `src/sources.js` | The reference list. |
 | `src/detail.js` | The in-depth text: figures and longer explanations for every part and tour stop, each with its sources. |
 | `src/handbook.js` | The handbook chapters and the glossary, as data. |
 | `src/reader.js` | The handbook view: contents, search, and the links back to the model. |
 | `src/blocks.js` | Draws the paragraphs, tables and other blocks a chapter is made of. |
 | `src/charts.js`, `src/iceheat.js` | The handbook's charts, the accident timeline and the ice calculator. |
-| `src/cite.js` | Turns a citation such as `mcguire-ufsar:92` into a link to page 92 of that document. |
+| `src/cite.js` | Turns a citation such as `mcguire-ufsar:92` into a link to page 92 of that document. On the whole-plant page a citation such as `wtsm-steam@7.1-3` gives the printed page number instead. |
 | `src/flow.js` | Authored particle paths for the pipe-break sequence and the long-term cooling view. |
 | `src/tour.js` | Camera presets, flight interpolation, door poses and label spacing. |
 | `src/shaders.js` | GLSL: PBR shading, procedural concrete, steel plate, panel, perforated-basket and section-hatch surfaces, studio environment, tone mapping. |
 | `src/renderer.js` | WebGL 2 renderer: shadow maps, MSAA HDR target, progressive accumulation, layer hiding, part picking, the see-through highlight, GPU timing. |
-| `src/main.js` | Loading, camera, input, UI, the frame loop and its performance budget. |
+| `src/batch.js` | Splits each batch into clusters with their own bounds and parts, and picks the ones a pass needs. |
+| `src/app.js` | The application shell of both pages: loading, camera, input, UI, the frame loop and its performance budget. |
+| `src/main.js` | This page: its model, its text, and the doors, the pipe break and the long-term cooling. |
+| `src/blank.js` | Stands in for the renderer where the browser has no WebGL 2, so that the text can still be read. |
 | `src/math.js`, `src/dom.js` | Matrix and vector helpers; page element helpers. |
 | `tests/` | Node tests for the model and content, and the small software rasteriser (`raster.mjs`) they use to check what a camera sees. |
 
 To add a part: give it an entry in `PARTS` in `plant.js`, call `part('yourKey')` before modelling it, add its description to `PART_INFO` and a camera view to `PART_VIEWS` in `content.js`, and its sourced detail to `PART_DETAIL` in `detail.js`. The tests fail if any of the five is missing, or if the part cannot be seen from its view.
 
-To cite a document: add it to `SOURCES` in `content.js`, with its number of pages if it is a PDF, and to [References](#references) here. A citation is the source's id and a page of the PDF itself, not the number printed on the page.
+To cite a document: add it to `SOURCES` in `sources.js`, with its number of pages if it is a PDF, and to [References](#references) here. A citation is the source's id and a page of the PDF itself, not the number printed on the page.
 
 ## Rendering, and what it does not claim
 
@@ -242,10 +255,28 @@ The page is built to leave the GPU alone whenever it can:
 - **GPU-time budget.** Where the browser reports real GPU time (`EXT_disjoint_timer_query_webgl2`, in Chrome and Edge on desktop), moving frames are held to about 6 ms by lowering the resolution further, down to 50%. Elsewhere the same control reacts to late frames instead.
 - **Baskets by distance.** A basket is fourteen-sided up close, eight-sided at mid range and five-sided from the overview, where it is two or three pixels wide. They are also back-face culled.
 - **Paced refinement.** The refinement samples, each of which redraws five shadow maps, are spread to about 30 a second.
+- **Only what a pass can see.** The model is drawn in clusters of neighbouring triangles, each with its own bounds. A cluster outside the view, or outside what a shadow map covers, is skipped, and so is one whose parts are all hidden. The back faces of closed solids, which can never be seen, are not drawn. Picking a part draws only the clusters under the pointer.
+- **Cheaper shadows.** Shadow maps never use the finest baskets, and leave out details finer than one of their pixels. While the camera moves they are kept from one frame to the next, and drawn again only when something moves or the view leaves the area they cover.
+- **Smaller vertices and a simpler shader.** A vertex takes 20 bytes, and the shadow, depth and picking passes read only 16 of them. Surfaces without a pattern are drawn with a shader that has none.
 - **Pausing the sequence** stops particle generation and uploads. After the still has settled the frame loop stops. Hidden layers skip whole draw calls when a batch has no visible parts.
 - **Resolution ceiling.** The canvas is limited to about 3.7 million pixels, the equivalent of 2560 × 1440 (8.3 million, or 3840 × 2160, with **Still** on), whatever the display.
 
-These limits are constants at the top of `src/main.js`.
+These limits are constants at the top of `src/app.js`.
+
+### What the changes of December 2026 saved
+
+Measured on one machine, before and after, on the same five views at 960 × 600. There was no graphics card in it: the page's own renderer was run on Mesa's llvmpipe, which does the work of a graphics card on the processor. So the figures show how much less there is to do, not how fast a real card will be.
+
+| | Before | After |
+| --- | --- | --- |
+| Time for a frame while the camera moves | 293 to 759 ms | 222 to 567 ms, about a quarter less in each view |
+| Time for one refinement sample | 476 to 993 ms | 351 to 720 ms, about a quarter less in each view |
+| Triangles in a refinement sample at the inlet doors | 2.42 million | 1.71 million |
+| Triangles drawn to identify a part under the pointer | 403,196 | 23,162 on average |
+| Time to identify that part | 8.9 ms | 0.9 ms |
+| Memory for the geometry | 8.7 MB | 5.7 MB |
+
+The picture is the same but for small differences at edges and in shadows. On the five views the average change of a pixel was between 0.02 and 0.72 out of 255, the largest of these at the inlet doors.
 
 `G` shows frames drawn per second, GPU time per frame where available, render resolution, triangles submitted, an estimate of GPU memory in use, and the GPU's name and tier. To compare the depth pre-pass on and off, run this in the browser console (the page freezes while it runs):
 
@@ -259,7 +290,7 @@ __ice.bench()
 node --test "tests/*.test.mjs"
 ```
 
-The 38 tests require Node 22 or later and use no packages. They check geometry, triangle budgets, particle data, camera paths, the visibility of every part from its own view, door motion, label spacing, layer membership and the links between the tour, references, page and shaders. For the in-depth text they check that every statement names a source that exists and a page within it, that every link and button inside the page leads somewhere, that every chapter can be drawn with all of its text, and that no reference is listed without being used. They cannot tell whether a page says what the text says; see [What was checked](#what-was-checked-and-what-was-not). GitHub Actions runs them on pull requests that touch the model, page or tests. Browser rendering and external reference availability require separate checks.
+The 65 tests require Node 22 or later and use no packages. They cover both pages. They check geometry, the clusters the renderer draws, triangle budgets, particle data, camera paths, the visibility of every part from its own view, door motion, label spacing, layer membership and the links between the tour, references, page and shaders. For the in-depth text they check that every statement names a source that exists and a page within it, that every link and button inside the page leads somewhere, that every chapter can be drawn with all of its text, and that no reference is listed without being used. They cannot tell whether a page says what the text says; see [What was checked](#what-was-checked-and-what-was-not). GitHub Actions runs them on pull requests that touch the models, pages or tests. Browser rendering and external reference availability require separate checks.
 
 ## Accuracy notes
 
@@ -362,4 +393,4 @@ Public documents the text draws on, in the order the page lists them; the small 
 
 ## About the screenshots
 
-The gallery shows the running WebGL page in Chrome at 1440 × 900 and a 390 × 844 phone viewport. The stills settled to 40 samples. The spray and air return view was captured during playback. The animated preview uses frames from the door controls sampled at 20 frames per second. The close-ups, colours and effects are illustrative.
+The picture of the whole plant was drawn on a software renderer, as [its own page explains](plant/README.md#about-the-pictures). The rest of the gallery shows the running WebGL page of the ice condenser in Chrome at 1440 × 900 and a 390 × 844 phone viewport. The stills settled to 40 samples. The spray and air return view was captured during playback. The animated preview uses frames from the door controls sampled at 20 frames per second. The close-ups, colours and effects are illustrative.
