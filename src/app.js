@@ -284,7 +284,7 @@ async function boot(page) {
     panel.hidden = !id;
     $('explorer').classList.toggle('inspecting', !!id);
     frameWidth();
-    for (const b of $('part-list').children) b.setAttribute('aria-current', String(Number(b.dataset.part) === id));
+    for (const b of partButtons) b.setAttribute('aria-current', String(Number(b.dataset.part) === id));
     $('callouts').hidden = !!id || !labelsEnabled;
     hideTip();
     linkToView();
@@ -383,10 +383,19 @@ async function boot(page) {
     label.append(box, text);
     $('layer-list').appendChild(label);
   }
-  PARTS.map(([key, name], id) => ({ key, name, id }))
-    .filter((p) => p.id > 0 && PART_INFO[p.key])
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .forEach((p) => {
+  // A model with many parts names groups for them. Each gets a heading in the list.
+  const { groups = { all: '' }, groupOf = {} } = page.model;
+  const partButtons = [], partHeads = [];
+  for (const [group, title] of Object.entries(groups)) {
+    const list = PARTS.map(([key, name], id) => ({ key, name, id }))
+      .filter((p) => p.id > 0 && PART_INFO[p.key] && (groupOf[p.key] ?? 'all') === group)
+      .sort((a, b) => a.name.localeCompare(b.name));
+    if (title) {
+      const head = el('h3', {}, title);
+      $('part-list').appendChild(head);
+      partHeads.push({ head, ids: new Set(list.map((p) => p.id)) });
+    }
+    list.forEach((p) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = p.name;
@@ -397,16 +406,20 @@ async function boot(page) {
         toggleModelPanel(false);
         $('btn-inspect-close').focus();
       });
+      partButtons.push(b);
       $('part-list').appendChild(b);
     });
+  }
   const search = $('part-search');
   function filterParts() {
     const query = search.value.trim().toLowerCase();
-    let matches = 0;
-    for (const b of $('part-list').children) {
+    const shown = new Set();
+    for (const b of partButtons) {
       b.hidden = !b.textContent.toLowerCase().includes(query);
-      if (!b.hidden) matches++;
+      if (!b.hidden) shown.add(Number(b.dataset.part));
     }
+    for (const { head, ids } of partHeads) head.hidden = ![...ids].some((id) => shown.has(id));
+    const matches = shown.size;
     $('part-count').textContent = String(matches);
     $('no-parts').hidden = matches !== 0;
   }
