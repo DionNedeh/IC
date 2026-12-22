@@ -200,16 +200,26 @@ export class Renderer {
    */
   setScene({ bounds = [[-23, -1.6, -27], [34, 62, 23]], ground = -1.5, floor = {} }) {
     this.scene = { bounds, ground, floor: { grid: 5, fade: [32, 95], ring: 0, ...floor } };
-    this.focus = null;
+    this.focus = this.exactFocus = null;
     this.mapsState = 'none';
   }
   /**
    * Concentrates the shadow maps on what the camera is looking at. On a wide
    * site one map would otherwise have to cover every building at once. Casters
    * outside the circle still count if their shadow falls into it.
+   *
+   * Call it for every frame: maps with room to spare are kept while the camera
+   * moves inside them, and only drawn again when it leaves or has come much
+   * closer. The samples of a picture at rest always use the exact circle.
    */
   setFocus(centre, radius) {
-    this.focus = { centre, radius };
+    this.exactFocus = { centre, radius };
+    const f = this.focus;
+    if (f) {
+      const off = Math.hypot(centre[0] - f.centre[0], centre[1] - f.centre[1], centre[2] - f.centre[2]);
+      if (off + radius * 0.8 <= f.radius && f.radius <= radius * 2) return;
+    }
+    this.focus = { centre: [...centre], radius: radius * 1.3 };
     this.mapsState = 'none';
   }
 
@@ -590,7 +600,7 @@ export class Renderer {
   }
 
   // ---- shadows --------------------------------------------------------------
-  _fitLight(dir) {
+  _fitLight(dir, focus = this.focus) {
     const up = Math.abs(dir[1]) > 0.97 ? [0, 0, 1] : [0, 1, 0];
     const view = lookAt(mulS(dir, 220), [0, 0, 0], up); // only the direction matters: the depth range is fitted below
     let min = [1e9, 1e9, 1e9], max = [-1e9, -1e9, -1e9];
@@ -613,8 +623,8 @@ export class Renderer {
       if (sl > reach) { sx *= reach / sl; sz *= reach / sl; }
       acc([x + sx, ground, z + sz]);
     }
-    if (this.focus) {
-      const [x, y, z] = this.focus.centre, r = this.focus.radius;
+    if (focus) {
+      const [x, y, z] = focus.centre, r = focus.radius;
       for (let k = 0; k < 2; k++) {
         const v = view[k] * x + view[4 + k] * y + view[8 + k] * z + view[12 + k];
         min[k] = Math.max(min[k], v - r);
@@ -675,14 +685,14 @@ export class Renderer {
     const u = norm(cross(KEY_DIR, [0, 1, 0])), v = cross(KEY_DIR, u);
     const r = 0.03 * Math.sqrt(halton(n, 5)), th = halton(n, 7) * Math.PI * 2;
     const kd = norm(add(KEY_DIR, add(mulS(u, r * Math.cos(th)), mulS(v, r * Math.sin(th)))));
-    this.keyLight = this._fitLight(kd);
+    this.keyLight = this._fitLight(kd, this.exactFocus);
     this._renderDepth(this.keyFbo, this.keySize, this.keyLight);
     const h2 = halton(n, 2), h3 = halton(n, 3);
     for (let i = 0; i < 4; i++) {
       const az = ((i + h2) / 4) * Math.PI * 2;
       const sinEl = 0.1 + 0.9 * ((i * 0.25 + h3 + ((n * 0.618034) % 1) * 0.25) % 1);
       const cosEl = Math.sqrt(1 - sinEl * sinEl);
-      this.sky.lights[i] = this._fitLight([cosEl * Math.sin(az), sinEl, cosEl * Math.cos(az)]);
+      this.sky.lights[i] = this._fitLight([cosEl * Math.sin(az), sinEl, cosEl * Math.cos(az)], this.exactFocus);
       this._renderDepth(this.sky.fbos[i], this.skySize, this.sky.lights[i]);
     }
   }

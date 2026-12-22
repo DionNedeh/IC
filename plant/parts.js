@@ -1,6 +1,6 @@
 // Everything in the whole-plant model that can be identified, in id order. Each
 // vertex carries the id of its part, so a click can be resolved to one of these.
-// `area` groups them in the parts list and names the file that builds them.
+// `area` groups them in the parts list.
 
 export const AREAS = {
   reactor: 'Containment and reactor',

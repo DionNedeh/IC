@@ -26,22 +26,22 @@ export const PART_VIEWS = {
   stopValve: v(-14, 18, 24, 42.4, 18, 6), hpTurbine: v(-10, 22, 22, 45.6, 19.4, 0), msr: v(-14, 26, 54, 71, 19, -12), lpTurbine: v(-12, 18, 36, 64, 19.6, 0), turbineBuilding: v(-24, 16, 178, 85, 16, 0),
   pedestal: v(-10, 8, 66, 97, 10, 0), turbineCrane: v(-18, 14, 72, 117, 28, -4), condenser: v(-10, 10, 44, 68, 7.4, 3), vacuumPump: v(12, 20, 19, 107, 1.8, 13), steamDump: v(-8, 14, 24, 75, 11.6, 8),
   condensatePump: v(-14, 14, 20, 101.4, 2.4, 18.6), polisher: v(-12, 10, 32, 122, 3.4, 17.6), lpHeater: v(-14, 18, 34, 118.6, 9.6, 14), feedPump: v(-12, 12, 26, 45.4, 2.6, 15), hpHeater: v(-14, 20, 30, 45, 9.6, 14.4),
-  feedLine: v(-18, 14, 36, 30, 5.4, 2), lubeOil: v(15, 17, 26, 113.6, 3, 2),
+  feedLine: v(-18, 14, 36, 30, 5.4, 2), lubeOil: v(-25, 12, 28, 113.4, 2.6, 2),
   // Electricity and control
   generator: v(-8, 18, 28, 104, 19.4, 0), exciter: v(-14, 18, 24, 114.4, 18.6, 2), phaseBus: v(34, 22, 50, 134, 12, -5), mainTransformer: v(38, 20, 58, 145, 5.6, 0), unitTransformer: v(52, 22, 30, 145, 4, -27), startupTransformer: v(52, 22, 32, 145, 4.6, -40),
   breakers: v(24, 18, 44, 206, 4.4, -61), busbars: v(-24, 24, 120, 206, 5, -76), pylon: v(-16, 8, 150, 270, 22, -88),
   switchgear: v(-8, 12, 24, -87.2, 2.6, 4), batteries: v(-10, 16, 20, -98.4, 1.8, 3), inverters: v(-6, 10, 17, -98.6, 1.6, 9), cableRoom: v(-8, 7, 25, -93, 14.9, 6), controlBuilding: v(-16, 12, 74, -93, 12, 0),
-  controlRoom: v(-6, 20, 26, -93, 18.8, 1), protection: v(-10, 14, 22, -97.6, 8.6, 4), tripBreakers: v(-8, 10, 18, -87.6, 8.8, 3), dieselBuilding: v(-22, 20, 72, -122, 5, 0), diesel: v(-24, 22, 36, -128, 3, -1), dieselFuel: v(-14, 34, 42, -122, -1.4, 18),
+  controlRoom: v(-6, 19, 32, -93, 19.4, 1), protection: v(-10, 14, 22, -97.6, 8.6, 4), tripBreakers: v(-8, 10, 18, -87.6, 8.8, 3), dieselBuilding: v(-22, 20, 72, -122, 5, 0), diesel: v(-24, 22, 36, -128, 3, -1), dieselFuel: v(-14, 34, 42, -122, -1.4, 18),
   // Cooling and the site
   towerShell: v(-14, 12, 420, -62, 72, -160), towerFill: v(-6, 14, 120, -62, 11, -134), towerBasin: v(4, 26, 170, -60, 3, -140), circPump: v(152, 22, 44, 4.4, 4, -91), circPipe: v(150, 34, 120, 36, -1, -70),
   intake: v(-58, 18, 58, 42, -2, 90), screens: v(-52, 14, 34, 38, -2, 92), servicePump: v(-62, 14, 36, 38, -1, 85), river: v(-34, 24, 240, 60, -3, 104), discharge: v(-32, 32, 80, 86, -3, 106),
-  fence: v(-40, 16, 70, -150, 2, 58), gatehouse: v(-128, 20, 60, -158, 2.4, 48), metTower: v(-52, 14, 190, -190, 44, 0), flexBuilding: v(-46, 30, 46, -100, 3, -48), firePump: v(-22, 42, 46, 18, 3, -55),
+  fence: v(-40, 16, 70, -150, 2, 58), gatehouse: v(-128, 20, 60, -158, 2.4, 48), metTower: v(-52, 14, 190, -190, 44, 0), flexBuilding: v(-46, 30, 56, -100, 3, -48), firePump: v(-22, 42, 46, 18, 3, -55),
   serviceBuilding: v(196, 22, 96, 87, 6, -55), auxBoiler: v(-70, 36, 34, 124, 4, -38), person: v(-8, 14, 13, -93.6, 18, 7),
 };
 
 /** Views for the tour's stops. */
 export const STOP_VIEWS = {
-  overview: v(-26, 18, 'fit', 22, 40, -30),
+  overview: v(-26, 18, 'fit', 22, 47, -30),
   energy: v(-20, 22, 330, 52, 12, -18),
   containment: v(-14, 13, 128, 0, 26, 0),
   core: v(-4, 14, 22, 0, 8, 0.8),
@@ -67,30 +67,29 @@ export const STOP_VIEWS = {
 
 /** Points that labels hold on to, for things without a part of their own or seen best at one spot. */
 export const ANCHORS = {
-  overviewContainment: [0, 48, 6], overviewAux: [-63, 31, 0], overviewTurbine: [90, 37.6, -10], overviewTower: [-70, 120, -134], overviewControl: [-93, 26, 0], overviewDiesel: [-122, 10.8, -8], overviewYard: [206, 9, -76], overviewRiver: [-40, -3.4, 118], overviewIntake: [44, 9, 84],
+  overviewContainment: [0, 48, 6], overviewAux: [-63, 31, 0], overviewTurbine: [90, 37.6, -10], overviewTower: [-70, 120, -134], overviewControl: [-93, 26, 0], overviewDiesel: [-122, 10.8, -8], overviewYard: [206, 9, -76], overviewIntake: [44, 9, 84],
   shield: [-9, 45, 16.4], vessel: [-15.6, 30, 8.3], iceCondenser: [9.6, 24, 11.4], reactorVessel: [-2.2, 6.2, 2.0], core: [0.2, 5.4, 0.4], controlRods: [0.2, 9.4, 0.2], crdm: [0, 15, 1.3], lid: [1.2, 12.2, 2], coreBarrel: [1.6, 8.6, 1.2],
-  steamGen: [5.6, 21, 7.4], tubes: [5.4, 13, 5.9], separators: [5.6, 19, 5.6], rcp: [8.6, 10.4, 2.5], pressurizer: [0, 18.6, -7.7], hotLeg: [3.4, 6.9, 4.6], accumulator: [9.3, 6, 13.3], polarCrane: [-4, 36.4, 2], operatingDeck: [3, 18.5, 5],
+  steamGen: [5.6, 21, 7.4], tubes: [5.4, 13, 5.9], separators: [5.6, 19, 5.6], rcp: [8.6, 10.4, 2.5], pressurizer: [0, 18.6, -7.7], hotLeg: [3.4, 6.9, 4.6], accumulator: [9.3, 6, 13.3], polarCrane: [-4, 36.4, 2],
   steamLine: [22.4, 9.4, 5.1], safetyValve: [25, 11.2, 5.1], reliefValve: [28.3, 11.2, 5.1], isolationValve: [32.8, 12.8, 5.1], feedLine: [26, 4.9, 5.1], vents: [25, 18.8, 4.5],
-  stopValve: [40.9, 19.4, 7], hpTurbine: [45.5, 21, 0.4], lpTurbine: [75, 23.2, 1.2], lpRotor: [61, 19.6, 1.6], msr: [59.5, 20.4, -11.6], crossover: [61, 26.6, -3], generator: [104, 21.6, 0], exciter: [114.6, 20.6, 1], turbineCrane: [121.5, 31.4, 4], pedestal: [97, 8, 5.3],
+  stopValve: [40.9, 19.4, 7], hpTurbine: [45.5, 21, 0.4], lpRotor: [61, 19.6, 1.6], msr: [59.5, 20.4, -11.6], crossover: [61, 26.6, -3], generator: [104, 21.6, 0], exciter: [114.6, 20.6, 1], turbineCrane: [121.5, 31.4, 4], pedestal: [97, 8, 5.3],
   condenserTubes: [61.6, 7, 2.5], hotwell: [61, 1.8, 2.3], waterBox: [77.8, 6, 6.8], neck: [75, 12.4, 4.6], steamDump: [74, 12.4, 9.2], circPipe: [72.2, 2, 8.6],
   condensatePump: [101.4, 3.6, 20.2], polisher: [118.3, 4, 19], lpHeater: [118.6, 10.4, 18.8], feedPump: [43, 2.6, 18.6], hpHeater: [46, 10.4, 18.2], stator: [104, 21, 0.6], genRotor: [106, 19.5, 0.9], windings: [98.9, 18.4, 1.5], phaseBus: [128, 13.4, -6.6],
-  mainTransformer: [146, 5, 14.6], unitTransformer: [146, 4, -26], startupTransformer: [146, 5, -39], breakers: [206, 3, -54], busbars: [174, 8.5, -60], pylon: [286, 34, -92], gantry: [158, 17, 8],
+  mainTransformer: [146, 5, 14.6], startupTransformer: [146, 5, -39], breakers: [206, 3, -54], busbars: [174, 8.5, -60], pylon: [286, 34, -92],
   towerShell: [-60, 100, -133.6], towerFill: [-46, 12.2, -143], towerBasin: [-70, 0, -112], plume: [-52, 178, -172], circPump: [4, 7, -90], air: [-108, 5, -125],
-  intake: [48, 9.2, 80], trashRack: [33, -2, 97.4], screens: [31, 3.4, 93], servicePump: [33, 4.4, 85.2], river: [20, -3.5, 112], serviceHeader: [40, 3.2, 82.2],
-  letdownHx: [-52, 8.2, 5.6], purification: [-54.9, 7.4, 7.5], volumeTank: [-62.4, 9.4, 5.9], chargingPump: [-43.5, -2.6, 9.6], boricTank: [-54.9, 18, 8.7], ccwPump: [-71.4, -2.6, 9], ccwHx: [-57, -1, 7.4], ccwSurge: [-54.6, 25.6, 7.5], gasTanks: [-73.4, 9.4, 8.4],
+  trashRack: [33, -2, 97.4], screens: [31, 3.4, 93], servicePump: [33, 4.4, 85.2], river: [20, -3.5, 112], serviceHeader: [40, 3.2, 82.2],
+  letdownHx: [-52, 8.2, 5.6], purification: [-54.9, 7.4, 7.5], volumeTank: [-62.4, 9.4, 5.9], chargingPump: [-43.5, -2.6, 9.6], boricTank: [-54.9, 18, 8.7], ccwPump: [-71.4, -2.6, 9], ccwHx: [-57, -1, 7.4], gasTanks: [-73.4, 9.4, 8.4],
   sprayPump: [-72.4, -8.4, 6.9], rhrPump: [-59.8, -9, 6.8], rhrHx: [-46.8, -8, 6.8], siPump: [-32.6, -10.6, 7.8], afwMotor: [-36, -2.6, 4], afwTurbine: [-36.4, -2.8, 9.4],
-  controlRoom: [-93, 19.6, -3.4], cableRoom: [-86, 14.4, 9], protection: [-99.4, 8.8, 6.7], tripBreakers: [-88.4, 8.4, 4], batteries: [-101, 2.4, 5], switchgear: [-86, 2, 7.7], inverters: [-98.6, 1.4, 10],
-  diesel: [-128, 3.6, 2.4], dieselGenerator: [-116, 3.6, -5.6], dieselFuel: [-122, -0.8, 21.4], dieselTurbo: [-128, 3.6, 7.4], silencer: [-116, 12.9, -7],
-  lid: [1.4, 12, 1.9], cavity: [-7, 17.8, 0.9], refuelMachine: [-8.4, 20.8, 0.4], transferTube: [-22.4, 8.7, 0.2], upender: [-26.6, 8.8, 0.9], poolBridge: [-40.4, 19.6, 3.4], fuelRacks: [-37, 9.4, 2.8], fuelPool: [-33, 16.9, 2.6], transferCask: [-47.1, 9, 1.4], newFuel: [-38.4, 21.4, -19], poolCooling: [-37.4, 6.6, 10.2], caskCrane: [-34, 30.4, 2.2],
+  controlRoom: [-93, 19.6, -3.4], cableRoom: [-86, 14.4, 9], protection: [-99.4, 8.8, 6.7], tripBreakers: [-88.4, 8.4, 4], batteries: [-101, 2.4, 5], switchgear: [-86, 2, 7.7],
+  diesel: [-128, 3.6, 2.4], dieselGenerator: [-116, 3.6, -5.6], dieselFuel: [-122, -0.8, 21.4], silencer: [-116, 12.9, -7],
+  lid: [1.4, 12, 1.9], cavity: [-7, 17.8, 0.9], refuelMachine: [-8.4, 20.8, 0.4], transferTube: [-22.4, 8.7, 0.2], upender: [-26.6, 8.8, 0.9], poolBridge: [-40.4, 19.6, 3.4], fuelRacks: [-37, 9.4, 2.8], fuelPool: [-33, 16.9, 2.6], transferCask: [-47.1, 9, 1.4], newFuel: [-38.4, 21.4, -19], poolCooling: [-37.4, 6.6, 10.2],
   wasteTanks: [-73.3, 18, 7.9], wasteTreatment: [-64.6, 18.2, 5.7], wasteDrums: [-55.4, 15.6, 11.2], airFilters: [-70, 24.6, 7.4], plantVent: [-28, 48, -16.8],
   dryCasks: [-141, 6.4, -52], fence: [-120, 2.6, 72], gatehouse: [-158, 4.6, 54], metTower: [-196, 70, 0], flexBuilding: [-100, 8.4, -46], serviceBuilding: [87, 14, -50], tanks: [-37, 13, -40], fireTanks: [18, 9, -58],
-  person: [-10.4, 1.7, 27.6],
 };
 
 /** Which part each of those points belongs to, where the name differs. */
 export const LABEL_PARTS = {
-  overviewContainment: 'shield', overviewAux: 'auxBuilding', overviewTurbine: 'turbineBuilding', overviewTower: 'towerShell', overviewControl: 'controlBuilding', overviewDiesel: 'dieselBuilding', overviewYard: 'busbars', overviewRiver: 'river', overviewIntake: 'intake',
-  lid: 'reactorVessel', coreBarrel: 'internals', tubes: 'steamGen', separators: 'steamGen', hotLeg: 'loops', operatingDeck: 'vessel', reliefValve: 'safetyValve', vents: 'safetyValve', lpRotor: 'lpTurbine', crossover: 'lpTurbine',
+  overviewContainment: 'shield', overviewAux: 'auxBuilding', overviewTurbine: 'turbineBuilding', overviewTower: 'towerShell', overviewControl: 'controlBuilding', overviewDiesel: 'dieselBuilding', overviewYard: 'busbars', overviewIntake: 'intake',
+  lid: 'reactorVessel', coreBarrel: 'internals', tubes: 'steamGen', separators: 'steamGen', hotLeg: 'loops', reliefValve: 'safetyValve', vents: 'safetyValve', lpRotor: 'lpTurbine', crossover: 'lpTurbine',
   condenserTubes: 'condenser', hotwell: 'condenser', waterBox: 'condenser', neck: 'condenser', stator: 'generator', genRotor: 'generator', windings: 'generator', gantry: 'busbars', plume: 'towerShell', air: 'towerShell',
   trashRack: 'intake', serviceHeader: 'servicePump', dieselGenerator: 'diesel', dieselTurbo: 'diesel', silencer: 'diesel', upender: 'transferTube', tanks: 'rwst', fireTanks: 'firePump',
 };

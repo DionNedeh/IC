@@ -237,7 +237,7 @@ export function buildTurbine(kit) {
       for (let i = -5; i <= 5; i++) g('machineBlue').annularSector(1.86, r - 0.14, i * 0.8 - 0.04, i * 0.8 + 0.04, ...OPEN, { step: 12 * DEG });
       for (const s of [-1, 1]) for (let i = 0; i < 30; i++) { // copper windings, fanned out where they turn round
         const a = OPEN[0] + ((i + 0.5) / 30) * (OPEN[1] - OPEN[0]), at0 = (q, y, da) => [q * Math.sin(a + da), y, q * Math.cos(a + da)];
-        g('copper').tube([at0(1.16, s * 4.05, 0), at0(1.3, s * 4.5, 0.05), at0(1.72, s * 5.3, 0.3)], 0.075, { seg: 5, bend: 0.1 });
+        g('copper', 0.15).tube([at0(1.16, s * 4.05, 0), at0(1.3, s * 4.5, 0.05), at0(1.72, s * 5.3, 0.3)], 0.075, { seg: 5, bend: 0.1 });
       }
       for (let i = -9; i <= 9; i++) g('dark', 0.4).annularSector(1.0, 1.03, i * 0.43 - 0.03, i * 0.43 + 0.03, ...OPEN, { step: 12 * DEG }); // cooling gaps
     });

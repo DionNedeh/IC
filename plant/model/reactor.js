@@ -2,7 +2,7 @@
 // the ice condenser page's building, with the reactor vessel and one steam
 // generator cut open to show what that page leaves closed.
 
-import { DEG, TAU, chain, translate, rotY, rotZ, scale, ALONG_X, capsule } from './kit.js';
+import { DEG, TAU, chain, translate, rotY, rotZ, scale, ALONG_X, ALONG_Z, capsule } from './kit.js';
 import { polar, polarFrame } from '../../src/math.js';
 
 export const R = {
@@ -243,8 +243,11 @@ export function buildReactor(kit) {
           const pts = [[-r, 7.95, z], [-r, 14.2, z]];
           for (let a = 150; a >= 30; a -= 30) pts.push([r * Math.cos(a * DEG), 14.2 + r * Math.sin(a * DEG), z]);
           pts.push([r, 14.2, z], [r, 7.95, z]);
-          g('copper').tube(pts, 0.045, { seg: 5, bend: 0.02 });
+          g('copper', 0.12).tube(pts, 0.045, { seg: 5, bend: 0.02 });
         }
+        // What the bundle amounts to from far away, when single tubes are left out.
+        for (const s of [-1, 1]) g('copper').box(s * 0.62, 11.1, -0.35, 1.0, 6.2, 1.1);
+        g('copper').at(chain(translate(0, 14.2, -0.35), ALONG_Z), (b) => b.annularSector(0.12, 1.1, -0.5, 0.5, -90 * DEG, 90 * DEG, { step: 18 * DEG }));
         for (const y of [9.2, 10.5, 11.8, 13.1]) g('stainless').annularSector(0, 1.5, y, y + 0.03, 58 * DEG, TAU - 58 * DEG, { step: 12 * DEG }); // support plates
         for (const [x, z] of [[0, -0.2], [0.95, -0.55], [-0.95, -0.55], [0.1, -1.25], [0.85, 0.5], [-0.85, 0.5]]) {
           g('stainless').cyl([x, 17.4, z], [x, 20.2, z], 0.36, { seg: 14 });

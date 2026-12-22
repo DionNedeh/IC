@@ -132,7 +132,7 @@ export class Builder {
 
   /** Planar quad with a face normal derived from its corners. */
   flatQuad(a, b, c, d, fl = 0, nOverride = null) {
-    const n = nOverride || norm(cross(sub(b, a), sub(d, a)));
+    const n = nOverride ? norm(nOverride) : norm(cross(sub(b, a), sub(d, a)));
     const i0 = this.v(a[0], a[1], a[2], n[0], n[1], n[2], fl);
     const i1 = this.v(b[0], b[1], b[2], n[0], n[1], n[2], fl);
     const i2 = this.v(c[0], c[1], c[2], n[0], n[1], n[2], fl);

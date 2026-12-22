@@ -6,9 +6,9 @@ import { DEG, clamp, lookAt } from '../src/math.js';
 
 const NEAR_FRACTION = 0.012; // as in matrices() in app.js
 
-/** Flattens a built plant into world-space triangles, using the coarsest level of detail. */
-export function worldTriangles(parts) {
-  const chosen = parts.map((p) => ({ mesh: p.lods ? p.lods.at(-1) : p.mesh, matrices: p.matrices }));
+/** Flattens a built plant into world-space triangles, using the coarsest level of detail. `skip(part)` leaves batches out, such as glass. */
+export function worldTriangles(parts, skip = () => false) {
+  const chosen = parts.filter((p) => !skip(p)).map((p) => ({ mesh: p.lods ? p.lods.at(-1) : p.mesh, matrices: p.matrices }));
   const total = chosen.reduce((n, { mesh, matrices }) => n + (mesh.idx.length / 3) * (matrices ? matrices.length / 16 : 1), 0);
   const pos = new Float32Array(total * 9), id = new Uint8Array(total);
   let t = 0;

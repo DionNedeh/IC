@@ -161,7 +161,7 @@ export const DETAIL = {
       ['Tanks, D.C. Cook', '8', ['cook-ch11@6']],
       ['Tanks, Watts Bar', '9', ['wbn-ch11-gas@11.3-1']],
       ['Typical tank, training manual', '600 ft³ (17 m³), 150 psig (1.0 MPa)', ['wtsm-gas-waste@15.3-6']],
-      ['Holding time, Watts Bar', 'at least 60 days', ['wbn-ch11-letter@11.3-7']],
+      ['Room to hold gas for, Watts Bar', 'at least 60 days', ['wbn-ch11-letter@11.3-7']],
     ],
     more: [
       ['Waiting as a treatment', 'The gas is mostly hydrogen and nitrogen, with traces of radioactive gases made when uranium splits. Many of these do not last long. Holding the gas in a tank gives them time to die away by themselves. The ones that matter most are xenon-133 and krypton-85, the only ones left in any quantity.', ['wtsm-gas-waste@15.3-1', 'wtsm-gas-waste@15.3-8']],
@@ -295,7 +295,7 @@ export const STOPS = {
       'A running plant makes some radioactive gas, water and solid waste. Gases wait in tanks until the short-lived atoms have died away. Water is cleaned with filters, resin and sometimes boiling, and used again where practical. What the cleaning takes out is dried or set solid in packages.',
       'Air and water leave only through known routes, past instruments that can shut a valve. At Watts Bar a laboratory analyses each tank of waste water before it is let out. Used fuel is kept apart from all this, first in the pool and later in dry casks.',
     ],
-    figures: [['60 days', 'least holding time for gas, Watts Bar'], ['106 ft', 'height of the air outlet, Watts Bar'], ['96%', 'of low-level waste is the mildest class']],
+    figures: [['60 days', 'or more that gas can be held, Watts Bar'], ['106 ft', 'height of the air outlet, Watts Bar'], ['96%', 'of low-level waste is the mildest class']],
     sources: ['wbn-ch11', 'wbn-ch11-letter', 'wtsm-liquid-waste', 'wtsm-gas-waste', 'nureg-1350-waste'],
     detail: {
       more: [
