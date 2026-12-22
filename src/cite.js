@@ -4,10 +4,13 @@
 // a given page when the address ends in #page=N, so a citation is a link to the
 // very page.
 
-import { SOURCES } from './content.js';
 import { el } from './dom.js';
 
-const byId = new Map(SOURCES.map((s, i) => [s.id, { ...s, number: i + 1 }]));
+let byId = new Map();
+/** Names the page's reference list. Its order gives the documents their numbers. */
+export function useSources(sources) {
+  byId = new Map(sources.map((s, i) => [s.id, { ...s, number: i + 1 }]));
+}
 
 /** Splits a citation into its source and page. Throws if the source is unknown. */
 export function parseCite(cite) {

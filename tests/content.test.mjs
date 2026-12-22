@@ -54,9 +54,9 @@ test('sources are complete, every stop cites some, and the README lists them all
   assert.match(ADVISORY, /not an established or authoritative information source/);
   assert.ok(readme.includes('https://dionnedeh.github.io/IC/'), 'README.md links the live page');
   // The advisory card must come back on every visit, so nothing may store its dismissal.
-  const main = read('../src/main.js');
-  assert.match(main, /\$\('advisory'\)\.hidden = false;/, 'main.js shows the advisory card on load');
-  assert.doesNotMatch(main, /(local|session)Storage[^\n]*advisory/i, 'the advisory dismissal must not be remembered');
+  const app = read('../src/app.js');
+  assert.match(app, /\$\('advisory'\)\.hidden = false;/, 'app.js shows the advisory card on load');
+  assert.doesNotMatch(app, /(local|session)Storage[^\n]*advisory/i, 'the advisory dismissal must not be remembered');
 });
 
 test('exactly one stop carries the sequence, with a matching timeline', () => {
@@ -99,11 +99,11 @@ test('layers name real parts, and no part is in two layers', () => {
 });
 
 test('element ids used by the script exist', () => {
-  const html = read('../index.html'), main = read('../src/main.js');
+  const html = read('../index.html'), main = read('../src/app.js');
   const inPage = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
   const created = new Set([...main.matchAll(/\.id = '([^']+)'/g)].map((m) => m[1]));
   for (const [, id] of main.matchAll(/\$\('([^']+)'\)/g)) {
-    assert.ok(inPage.has(id) || created.has(id), `main.js looks up #${id}, which is not in index.html`);
+    assert.ok(inPage.has(id) || created.has(id), `app.js looks up #${id}, which is not in index.html`);
   }
 });
 

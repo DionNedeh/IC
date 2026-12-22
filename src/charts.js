@@ -144,7 +144,7 @@ export function lineChart(chart) {
   });
   plot.addEventListener('pointerleave', () => { read.hidden = line.hidden = true; });
   const table = el('details', { class: 'chart-data' }, el('summary', {}, 'The same numbers as a table'),
-    el('table', {}, el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Time'), el('th', { scope: 'col' }, `Pressure, ${unit}`))),
+    el('table', {}, el('thead', {}, el('tr', {}, el('th', { scope: 'col' }, 'Time'), el('th', { scope: 'col' }, `${chart.quantity ?? 'Pressure'}, ${unit}`))),
       el('tbody', {}, ...points.map(([t, v]) => el('tr', {}, el('th', { scope: 'row' }, exactTime(t)), el('td', {}, String(v)))))));
   return chartFrame(chart, plot, chart.note && el('p', { class: 'note' }, chart.note), citeLine(chart.cite), table);
 }

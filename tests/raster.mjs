@@ -4,7 +4,7 @@
 
 import { DEG, clamp, lookAt } from '../src/math.js';
 
-const NEAR_FRACTION = 0.012; // as in matrices() in main.js
+const NEAR_FRACTION = 0.012; // as in matrices() in app.js
 
 /** Flattens a built plant into world-space triangles, using the coarsest level of detail. */
 export function worldTriangles(parts) {

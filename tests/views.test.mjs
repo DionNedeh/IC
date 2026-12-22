@@ -10,7 +10,7 @@ import { PART_VIEWS } from '../src/content.js';
 import { DEG } from '../src/math.js';
 import { worldTriangles, eyeOf, drawIds } from './raster.mjs';
 
-// stopView() in main.js scales every distance so that a square of this many
+// stopView() in app.js scales every distance so that a square of this many
 // view heights around the target stays clear of the tour card and the controls,
 // as long as those leave a strip at least a fifth of the window's height. The
 // views are judged inside that square.
@@ -60,9 +60,9 @@ test('every part can be seen from its view, near the middle and at a useful size
 });
 
 test('the framing assumed here is the one the page uses', () => {
-  const main = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
-  assert.match(main, /const FOV = 30 \* DEG;/);
-  assert.match(main, /v\.dist \* Math\.max\(1, 0\.83 \/ view\.usableW, 0\.86 \/ view\.usableH\)/);
+  const app = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  assert.match(app, /const FOV = 30 \* DEG;/);
+  assert.match(app, /v\.dist \* Math\.max\(1, 0\.83 \/ view\.usableW, 0\.86 \/ view\.usableH\)/);
 });
 
 test('the rasteriser hides what is behind something else, and clips what is behind the camera', () => {

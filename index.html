@@ -34,6 +34,7 @@
     <symbol id="i-read" viewBox="0 0 24 24"><path d="M5 3h14v18H5zM9 3v18M12.5 8H16M12.5 12H16"/></symbol>
     <symbol id="i-info" viewBox="0 0 24 24"><path d="M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0M12 11v5m0-9v.5"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z"/></symbol>
+    <symbol id="i-plant" viewBox="0 0 24 24"><path d="M3 21c1.5-4 1.8-8 1-13h7c-.8 5-.5 9 1 13zM14 21v-6a3.5 3.5 0 0 1 7 0v6zM2 21h20M5 5c0-1.5 1.5-1.5 1.5-3M9 5c0-1.5 1.5-1.5 1.5-3"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7 5v14h2V5zm8 0v14h2V5z"/></symbol>
   </svg>
 
@@ -46,6 +47,7 @@
   </header>
 
   <div class="tools" role="group" aria-label="View controls">
+    <a id="link-plant" class="page-link" href="plant/" title="A tour of the whole power plant this building belongs to"><svg class="icon" aria-hidden="true"><use href="#i-plant"/></svg>Whole plant</a>
     <button id="btn-read" type="button" aria-label="Handbook" aria-expanded="false" aria-controls="reader" title="Handbook: the full story, with sources (B)"><svg class="icon" aria-hidden="true"><use href="#i-read"/></svg><span>Handbook</span></button>
     <button id="btn-layers" type="button" aria-label="Layers and parts" aria-expanded="false" aria-controls="model-panel" title="Layers and parts (L)"><svg class="icon" aria-hidden="true"><use href="#i-layers"/></svg><span>Layers</span></button>
     <button id="btn-labels" type="button" aria-label="Labels" aria-pressed="true" title="Toggle model labels"><svg class="icon" aria-hidden="true"><use href="#i-labels"/></svg><span>Labels</span></button>
@@ -100,6 +102,11 @@
     <p class="sources-lead">The tour text and part descriptions draw on these public documents. Each tour stop also links the ones it leans on most.</p>
     <ol id="source-list" class="source-list"></ol>
   </aside>
+
+  <div id="no-model" class="gpu-note" role="status" hidden>
+    <p><strong>The 3D model cannot be drawn here.</strong> <span id="no-model-reason"></span></p>
+    <p>Everything there is to read still works: the tour, the parts under Layers and the handbook. For the model, try a current version of Chrome, Edge, Firefox or Safari with hardware acceleration switched on.</p>
+  </div>
 
   <div id="gpu-note" class="gpu-note" role="status" hidden>
     <p><strong>Running on integrated graphics</strong> (<span id="gpu-note-name"></span>). If this computer also has a dedicated graphics card, the browser is not using it for this page.</p>

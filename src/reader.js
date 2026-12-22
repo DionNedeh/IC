@@ -1,10 +1,6 @@
 // The handbook: a full-screen reading view over the model. It is built from
-// CHAPTERS the first time it is opened, so it costs nothing until then.
+// the page's chapters the first time it is opened, so it costs nothing until then.
 
-import { CHAPTERS, GLOSSARY } from './handbook.js';
-import { PART_INFO } from './content.js';
-import { PART_DETAIL } from './detail.js';
-import { PARTS } from './plant.js';
 import { el } from './dom.js';
 import { drawBlock } from './blocks.js';
 
@@ -27,10 +23,11 @@ function rowWords(row) {
 }
 
 /**
+ * `text` holds the page's CHAPTERS, GLOSSARY, PARTS, PART_INFO, PART_DETAIL and widgets.
  * `onShow(kind, key)` closes the handbook and shows a part or a tour stop.
  * `onMove(chapter)` reports the chapter being read, or null once it is closed.
  */
-export function createReader(onShow, onMove) {
+export function createReader({ CHAPTERS, GLOSSARY, PARTS, PART_INFO, PART_DETAIL, widgets }, onShow, onMove) {
   const root = $('reader'), body = $('reader-body'), toc = $('reader-toc'), search = $('reader-search'), results = $('reader-results');
   let built = false, scrollTop = 0, opener = null, index = [];
 
@@ -48,7 +45,7 @@ export function createReader(onShow, onMove) {
       toc.append(el('button', { type: 'button', 'data-chapter': id, onclick: () => jump(id) }, el('span', {}, number), title));
     };
     CHAPTERS.forEach(({ id, title, lead, blocks }, i) => {
-      addChapter(id, String(i + 1).padStart(2, '0'), title, el('p', { class: 'chapter-lead' }, lead), ...blocks.map((b) => drawBlock(b, leave)));
+      addChapter(id, String(i + 1).padStart(2, '0'), title, el('p', { class: 'chapter-lead' }, lead), ...blocks.map((b) => drawBlock(b, leave, widgets)));
       // Everything there is to find: text, headings, notes, table rows and chart rows.
       for (const node of $('read-' + id).querySelectorAll('h3, p, li, caption, figcaption, .table-wrap tbody tr, .reader-figures > div, .bar-row, .stack-row')) {
         if (node.closest('[data-live]') || (node.matches('p') && node.closest('li'))) continue;

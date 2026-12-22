@@ -13,7 +13,7 @@ import { CHAPTERS, GLOSSARY } from '../src/handbook.js';
 import { parseCite, citeUrl, citeLabel } from '../src/cite.js';
 import { logPosition, timeLabel, exactTime } from '../src/charts.js';
 import { drawBlock } from '../src/blocks.js';
-import { iceHeat, COOK_ICE, FULL_POWER } from '../src/iceheat.js';
+import { iceHeat, iceHeatWidget, COOK_ICE, FULL_POWER } from '../src/iceheat.js';
 
 const partKeys = PARTS.slice(1).map(([key]) => key);
 const stopIds = STOPS.map((s) => s.id);
@@ -188,7 +188,7 @@ test('every block can be drawn, with all of its text, and its buttons say where 
     for (const chapter of CHAPTERS) {
       chapter.blocks.forEach((b, i) => {
         const where = `${chapter.id} block ${i}`, shown = [];
-        const node = drawBlock(b, (...target) => shown.push(target));
+        const node = drawBlock(b, (...target) => shown.push(target), { iceHeat: iceHeatWidget });
         const text = node.textContent;
         assert.doesNotMatch(text, /undefined|NaN|\[object/, where);
         for (const a of node.all('a')) { links++; assert.match(a.attributes.href, /^https:\/\/[^ ]+$/, where); }

@@ -9,17 +9,22 @@
 
 import { DEG, TAU, mul, sub, cross, norm, dot, add, mulS, len } from './math.js';
 
+/** Twice the signed area of a 2D polygon: positive if it is listed anticlockwise. */
+export function signedArea(pts) {
+  let area = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    area += a[0] * b[1] - b[0] * a[1];
+  }
+  return area;
+}
+
 /** Ear-clipping triangulation of a simple 2D polygon. Returns vertex indices. */
 export function earclip(pts) {
   const n = pts.length;
   let idx = [];
   for (let i = 0; i < n; i++) idx.push(i);
-  let area = 0;
-  for (let i = 0; i < n; i++) {
-    const a = pts[i], b = pts[(i + 1) % n];
-    area += a[0] * b[1] - b[0] * a[1];
-  }
-  if (area < 0) idx.reverse();
+  if (signedArea(pts) < 0) idx.reverse();
   const out = [];
   const inTri = (p, a, b, c) => {
     const d1 = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
@@ -70,8 +75,23 @@ export class Builder {
     this.n = [];
     this.f = [];
     this.i = [];
+    this.open = []; // one entry per triangle: 1 if it can be seen from behind, 0 if it bounds a closed solid
+    this.sheet = 1; // what the next triangles are, see solid()
     this.count = 0;
     this.xf = null;
+  }
+
+  /**
+   * Marks everything fn emits as the outside of a closed solid, whose back faces
+   * can never be seen and need not be drawn. Loose quads and open tubes stay
+   * two-sided.
+   */
+  solid(closed, fn) {
+    const prev = this.sheet;
+    this.sheet = closed ? 0 : 1;
+    fn();
+    this.sheet = prev;
+    return this;
   }
 
   /** Runs fn with an extra local transform applied to everything it emits. */
@@ -101,8 +121,14 @@ export class Builder {
     return this.count++;
   }
 
-  tri(a, b, c) { this.i.push(a, b, c); }
-  quad(a, b, c, d) { this.i.push(a, b, c, a, c, d); }
+  tri(a, b, c) {
+    this.i.push(a, b, c);
+    this.open.push(this.sheet);
+  }
+  quad(a, b, c, d) {
+    this.tri(a, b, c);
+    this.tri(a, c, d);
+  }
 
   /** Planar quad with a face normal derived from its corners. */
   flatQuad(a, b, c, d, fl = 0, nOverride = null) {
@@ -170,6 +196,7 @@ export class Builder {
   lathe(prof, a0 = 0, a1 = TAU, { cut0 = false, cut1 = false, step = 2.5 * DEG, smooth = 40, closed = true, caps = true } = {}) {
     const full = a1 - a0 > TAU - 1e-5;
     const n = Math.max(2, Math.ceil((a1 - a0) / step - 1e-6));
+    if (closed && signedArea(prof) < 0) prof = [...prof].reverse(); // so that normals point out of the solid
     const m = prof.length;
     const segCount = closed ? m : m - 1;
     const segN = [];
@@ -340,6 +367,7 @@ export class Builder {
 
   /** Extrudes a polygon lying in the local XZ plane between heights y0..y1. */
   prismXZ(poly, y0, y1) {
+    if (signedArea(poly) > 0) poly = [...poly].reverse(); // so that the sides face outwards
     const tris = earclip(poly);
     for (const [y, ny] of [[y1, 1], [y0, -1]]) {
       const base = this.count;
@@ -353,12 +381,44 @@ export class Builder {
     return this;
   }
 
+  /**
+   * Packs the lists into typed arrays. Every triangle is wound to agree with its
+   * normals, whichever way round it was emitted or mirrored, so that the front
+   * face of a closed solid is always the outer one.
+   */
   toMesh() {
+    const { p, n, i: idx } = this;
+    for (let t = 0; t < idx.length; t += 3) {
+      const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+      const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
+      const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+      const facing = (uy * vz - uz * vy) * (n[a] + n[b] + n[c])
+        + (uz * vx - ux * vz) * (n[a + 1] + n[b + 1] + n[c + 1])
+        + (ux * vy - uy * vx) * (n[a + 2] + n[b + 2] + n[c + 2]);
+      if (facing < 0) [idx[t + 1], idx[t + 2]] = [idx[t + 2], idx[t + 1]];
+    }
     return {
-      pos: new Float32Array(this.p),
-      nrm: new Float32Array(this.n),
+      pos: new Float32Array(p),
+      nrm: new Float32Array(n),
       flag: new Float32Array(this.f),
-      idx: new Uint32Array(this.i),
+      idx: new Uint32Array(idx),
+      open: new Uint8Array(this.open),
     };
   }
+}
+
+// The primitives that bound a solid, and the options that leave one open. Their
+// triangles are marked here, in one place, rather than inside each of them.
+const CLOSED = {
+  box: () => true,
+  annularSector: () => true,
+  lathe: ([, a0 = 0, a1 = TAU, { closed = true, caps = true } = {}]) => closed && (caps || a1 - a0 > TAU - 1e-5),
+  cyl: ([, , , { caps = true } = {}]) => caps,
+  tube: ([, , { caps = true } = {}]) => caps,
+  torusArc: ([, , , a0, a1]) => a1 - a0 > TAU - 1e-5,
+  prismXZ: () => true,
+};
+for (const [name, isClosed] of Object.entries(CLOSED)) {
+  const emit = Builder.prototype[name];
+  Builder.prototype[name] = function (...args) { return this.solid(isClosed(args), () => emit.apply(this, args)); };
 }
