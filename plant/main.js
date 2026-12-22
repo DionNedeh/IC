@@ -4,14 +4,14 @@
 import { startApp } from '../src/app.js';
 import { el, icon } from '../src/dom.js';
 import { createModel, MATERIALS } from './model/index.js';
-import { PARTS, PART_ID } from './parts.js';
+import { PARTS, PART_ID, PART_AREA, AREAS } from './parts.js';
 import { SCENE } from './scene.js';
 import { animate } from './motion.js';
 import * as content from './content.js';
 
 startApp({
   hook: '__plant',
-  model: { create: createModel, MATERIALS, PARTS, PART_ID },
+  model: { create: createModel, MATERIALS, PARTS, PART_ID, groups: AREAS, groupOf: PART_AREA },
   text: content,
   presets: content.PRESETS,
   frame: { width: 150, height: 92 },
