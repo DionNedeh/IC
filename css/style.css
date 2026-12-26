@@ -490,7 +490,7 @@ button[aria-pressed="true"], button[aria-expanded="true"] { color: var(--accent)
   .card { top: calc(50% + 26px); max-height: calc(100dvh - 80px); }
   .callout :is(button, span) { font-size: 11px; padding: 6px; }
   .advisory-inner { padding: 22px; }
-  .inspecting .card { visibility: hidden; } /* no room for both */
+  .inspecting .card { --hide-card-on-inspect: 1; visibility: hidden; } /* no room for both */
 }
 @media (min-width: 540px) and (max-height: 520px) {
   .card { width: 265px; padding: 6px 12px 10px; }

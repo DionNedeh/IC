@@ -20,6 +20,6 @@ export class BlankRenderer {
   pick() { return 0; }
   memoryEstimate() { return 0; }
 }
-for (const name of ['setMaterials', 'setScene', 'setFocus', 'setLod', 'updateInstances', 'invalidateShadows', 'setPoints', 'render']) {
+for (const name of ['setMaterials', 'setScene', 'setFocus', 'setLod', 'updateInstances', 'invalidateShadows', 'setPoints', 'render', 'present']) {
   BlankRenderer.prototype[name] = () => {};
 }
