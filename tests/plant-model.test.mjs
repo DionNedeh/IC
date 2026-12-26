@@ -119,6 +119,25 @@ test('the followed fuel assembly moves smoothly, stays under water and ends in i
   assert.ok(R.flange < 11.1, 'the assembly clears the flange of the vessel');
 });
 
+test('refuelling leaves stationary machines alone and restores their poses on a backward seek', () => {
+  const { motion, seen } = stage(), { apply } = motion.sequences.refuelling;
+  const rest = poses();
+  apply(8, 1, 1);
+  seen.uploads.clear();
+  apply(9, 1, 1);
+  assert.deepEqual([...seen.uploads], ['cavityWater'], 'only the water rises');
+  const filling = poses();
+  apply(38, 1, 1);
+  seen.uploads.clear();
+  apply(38, 1, 1);
+  assert.equal(seen.uploads.size, 0, 'same pose twice');
+  apply(9, 1, 1);
+  assert.deepEqual(poses(), filling);
+  assert.ok(seen.uploads.has('transferCask') && seen.uploads.has('followedFuel'));
+  apply(0, 0, 0);
+  assert.deepEqual(poses(), rest);
+});
+
 test('a slowing pump runs on for the right distance', () => {
   assert.equal(runDown(1, 2, 6, 0), 1);
   assert.ok(Math.abs(runDown(6, 2, 6, 0) - 4) < 1e-9, 'half of the run-down time, on average');
@@ -136,4 +155,21 @@ test('streams have a colour, and stay where the plant is', () => {
   const n = flows.update(3, { ...groups, tower: { phase: 3, alpha: 1 } }, { dist: 300 });
   assert.ok(n > 4000 && n * 8 <= flows.data.length, `${n} points fit the buffer`);
   assert.ok(flows.data.subarray(0, n * 8).every(Number.isFinite));
+});
+
+test('each particle follows its own path even when others wrap around or overtake it', () => {
+  const flows = createFlows(built.routes);
+  const groups = Object.fromEntries(flows.streams.map((s) => [s.group, { phase: 23.5, alpha: 1 }]));
+  const update = () => flows.update(3, groups, { plume: false });
+  const count = update(), forward = flows.data.slice(0, count * 8);
+  for (const stream of flows.streams) stream.dots.reverse();
+  assert.equal(update(), count);
+  let start = 0;
+  for (const { dots } of flows.streams) {
+    for (let i = 0; i < dots.length; i++) {
+      const a = (start + i) * 8, b = (start + dots.length - 1 - i) * 8;
+      assert.deepEqual(flows.data.subarray(a, a + 8), forward.subarray(b, b + 8));
+    }
+    start += dots.length;
+  }
 });

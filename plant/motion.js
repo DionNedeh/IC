@@ -121,6 +121,30 @@ export function animate({ renderer, built, handles, cam = () => ({ dist: 60 }) }
   const lift = 11.1; // height the foot is raised to, clear of the vessel's flange and still deep under water
   const frame = { x: -7.9, y: F.tube.y - 0.6 }, out = { x: -26.3, y: F.tube.y - 0.6 }; // where the assembly stands up on either side
   const carIn = frame.x - 2, carOut = -26.7;
+  // Most machines stand still while another moves. Remember the last pose
+  // of each, so even on a backward seek only the ones that move need new
+  // matrices, uploads and bounds.
+  function machine(move, ...names) {
+    let last;
+    return (...args) => {
+      if (last && args.length === last.length && args.every((v, i) => v === last[i])) return;
+      move(...args);
+      upload(...names);
+      last = args;
+    };
+  }
+  const setLid = machine((x, y) => {
+    const m = translate(x, y, 0);
+    for (const e of moves.lidParts) e.set(0, m);
+  }, ...moves.lidParts.map((e) => e.name));
+  const setHook = machine(moves.setHook, 'craneTrolley', 'craneHook', 'craneBlock');
+  const setLevel = machine(moves.setLevel, 'cavityWater');
+  const setFuel = machine(moves.setFuel, 'followedFuel');
+  const place = machine(moves.place, 'refuelBridge', 'refuelTrolley', 'refuelMast');
+  const setCar = machine(moves.setCar, 'fuelCar', 'fuelBasket');
+  const setBridge = machine(moves.setBridge, 'poolBridge', 'poolHoist', 'poolTool');
+  const setCask = machine(moves.setCask, 'transferCask', 'caskBands', 'caskYoke', 'caskHook', 'caskRopes');
+
   /** Where the followed assembly is at time t, as the foot's position and its tilt. */
   function fuelAt(t) {
     const s = (a, b) => smoothstep(a, b, t), z = F.tube.z;
@@ -143,32 +167,29 @@ export function animate({ renderer, built, handles, cam = () => ({ dist: 60 }) }
     const s = (a, b) => smoothstep(a, b, t);
     // The lid: hook down, lift, trolley across, set down on the deck.
     const up = s(1.2, 3.4) * 9.4 - s(4.6, 5.6) * 1.85, across = s(3.2, 4.8) * 7.6;
-    for (const e of moves.lidParts) { e.set(0, translate(across, up, 0)); upload(e.name); }
+    setLid(across, up);
     const hookDown = s(0, 1.1), lidTop = 17.6;
-    moves.setHook(lerp(5 * (1 - s(0, 0.7)), 7.6, s(3.2, 4.8)), lerp(29, lidTop + 0.5, hookDown) + up);
-    upload('craneTrolley', 'craneHook', 'craneBlock');
+    setHook(lerp(5 * (1 - s(0, 0.7)), 7.6, s(3.2, 4.8)), lerp(29, lidTop + 0.5, hookDown) + up);
     // The water that covers everything that follows.
-    moves.setLevel(lerp(7.3, 18, s(6, 10.6)));
-    upload('cavityWater');
+    setLevel(lerp(7.3, 18, s(6, 10.6)));
     // The assembly, and the machines that hold it.
     const fuel = fuelAt(t), [x, y, z] = fuel.at, held = t > 11 && t < 20.2, returning = s(20.2, 22);
-    moves.setFuel(x, y, z, fuel.tilt * DEG);
-    if (held) moves.place(lerp(-8.4, x, s(11, 12.2)), lerp(0, z, s(11, 12.2)), lerp(15.4, y + 4, s(11.8, 12.7)));
-    else if (t >= 20.2) moves.place(frame.x, F.tube.z, lerp(frame.y + 4, 15.4, returning));
-    else moves.place(-8.4, 0, 15.4);
+    setFuel(x, y, z, fuel.tilt * DEG);
+    if (held) place(lerp(-8.4, x, s(11, 12.2)), lerp(0, z, s(11, 12.2)), lerp(15.4, y + 4, s(11.8, 12.7)));
+    else if (t >= 20.2) place(frame.x, F.tube.z, lerp(frame.y + 4, 15.4, returning));
+    else place(-8.4, 0, 15.4);
     const carX = fuel.car ?? carIn;
-    if (fuel.car !== undefined || t > 18.4) moves.setCar(carX, x, y, t < 20 ? 0 : fuel.tilt * DEG);
-    else moves.setCar(carIn, frame.x, frame.y, 0);
-    if (t > 28.8) moves.setCar(carOut);
+    if (t > 28.8) setCar(carOut);
+    else if (fuel.car !== undefined || t > 18.4) setCar(carX, x, y, t < 20 ? 0 : fuel.tilt * DEG);
+    else setCar(carIn, frame.x, frame.y, 0);
     if (t > 26 && t < 34.6) {
       const k = s(26, 27.3);
-      moves.setBridge(lerp(-40.4, x, k), lerp(-3, z, k), t > 33.4 ? lerp(y + 4, 11.4, s(33.5, 34.5)) : lerp(10.9, y + 4, s(27, 27.6)));
-    } else if (t >= 34.6) moves.setBridge(x, z, 11.4);
-    else moves.setBridge(-40.4, -3, 10.9);
+      setBridge(lerp(-40.4, x, k), lerp(-3, z, k), t > 33.4 ? lerp(y + 4, 11.4, s(33.5, 34.5)) : lerp(10.9, y + 4, s(27, 27.6)));
+    } else if (t >= 34.6) setBridge(x, z, 11.4);
+    else setBridge(-40.4, -3, 10.9);
     // Years later: the cask, lifted out of its pit.
     const lowered = s(34.4, 35.8), raised = s(36, 39) * 10.5;
-    moves.setCask(F.pit.floor + raised, lerp(22.4, F.pit.floor + 6, lowered) + raised);
-    upload('refuelBridge', 'refuelTrolley', 'refuelMast', 'followedFuel', 'fuelCar', 'fuelBasket', 'poolBridge', 'poolHoist', 'poolTool', 'transferCask', 'caskBands', 'caskYoke', 'caskHook', 'caskRopes');
+    setCask(F.pit.floor + raised, lerp(22.4, F.pit.floor + 6, lowered) + raised);
     pose.fuel = t;
   }
   refuelled = true;
