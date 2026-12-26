@@ -38,7 +38,11 @@ export function packVertices({ pos, nrm, flag }) {
   return { shape: f, normals, bytes: shape.byteLength + normals.byteLength };
 }
 
-const emptyBox = () => new Float32Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+function emptyBox(box = new Float32Array(6)) {
+  box[0] = box[1] = box[2] = Infinity;
+  box[3] = box[4] = box[5] = -Infinity;
+  return box;
+}
 function growBox(box, x, y, z) {
   if (x < box[0]) box[0] = x;
   if (y < box[1]) box[1] = y;
@@ -54,30 +58,36 @@ function growBox(box, x, y, z) {
  */
 export function clusterMesh({ pos, flag, idx, open }) {
   const total = idx.length / 3;
-  const centre = new Float32Array(total * 3);
-  for (let t = 0; t < total; t++) {
-    for (let k = 0; k < 3; k++) centre[t * 3 + k] = (pos[idx[t * 3] * 3 + k] + pos[idx[t * 3 + 1] * 3 + k] + pos[idx[t * 3 + 2] * 3 + k]) / 3;
+  // Small batches never need a split, so they need no centroids either.
+  const centre = total > CLUSTER ? new Float32Array(idx.length) : null;
+  if (centre) for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
+    for (let k = 0; k < 3; k++) centre[t + k] = (pos[a + k] + pos[b + k] + pos[c + k]) / 3;
   }
   const order = new Uint32Array(total);
   const out = pos.length / 3 < 65536 ? new Uint16Array(idx.length) : new Uint32Array(idx.length);
   const clusters = [];
+  function partition(from, to) {
+    const bounds = emptyBox();
+    for (let i = from; i < to; i++) {
+      const t = order[i] * 3;
+      growBox(bounds, centre[t], centre[t + 1], centre[t + 2]);
+    }
+    const x = bounds[3] - bounds[0], y = bounds[4] - bounds[1], z = bounds[5] - bounds[2];
+    if (Math.max(x, y, z) <= SMALLEST) return from;
+    const axis = x >= y && x >= z ? 0 : y >= z ? 1 : 2;
+    const middle = (bounds[axis] + bounds[axis + 3]) / 2;
+    let a = from, b = to - 1;
+    while (a <= b) {
+      if (centre[order[a] * 3 + axis] < middle) a++;
+      else { const held = order[a]; order[a] = order[b]; order[b--] = held; }
+    }
+    return a;
+  }
   function split(from, to, isOpen) {
     if (from === to) return;
-    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (let i = from; i < to; i++) for (let k = 0; k < 3; k++) {
-      const v = centre[order[i] * 3 + k];
-      if (v < lo[k]) lo[k] = v;
-      if (v > hi[k]) hi[k] = v;
-    }
-    const size = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
-    const axis = size[0] >= size[1] && size[0] >= size[2] ? 0 : size[1] >= size[2] ? 1 : 2;
-    if (to - from > CLUSTER && size[axis] > SMALLEST) {
-      const middle = (lo[axis] + hi[axis]) / 2;
-      let a = from, b = to - 1;
-      while (a <= b) {
-        if (centre[order[a] * 3 + axis] < middle) a++;
-        else { const held = order[a]; order[a] = order[b]; order[b--] = held; }
-      }
+    if (to - from > CLUSTER) {
+      const a = partition(from, to);
       if (a > from && a < to) {
         split(from, a, isOpen);
         split(a, to, isOpen);
@@ -85,11 +95,15 @@ export function clusterMesh({ pos, flag, idx, open }) {
       }
     }
     const box = emptyBox(), parts = new Set();
-    for (let i = from; i < to; i++) for (let k = 0; k < 3; k++) {
-      const v = idx[order[i] * 3 + k];
-      out[i * 3 + k] = v;
-      growBox(box, pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
-      parts.add(flag[v] >> 1);
+    for (let i = from; i < to; i++) {
+      const t = order[i] * 3;
+      // All three corners of a triangle carry the same part flag.
+      parts.add(flag[idx[t]] >> 1);
+      for (let k = 0; k < 3; k++) {
+        const v = idx[t + k];
+        out[i * 3 + k] = v;
+        growBox(box, pos[v * 3], pos[v * 3 + 1], pos[v * 3 + 2]);
+      }
     }
     clusters.push({ start: from * 3, count: (to - from) * 3, box, parts: [...parts], open: isOpen });
   }
@@ -100,18 +114,20 @@ export function clusterMesh({ pos, flag, idx, open }) {
   return { idx: out, clusters };
 }
 
-/** Bounding boxes of consecutive groups of instances of a mesh. */
+/** Refit the instance groups' bounding boxes in place as the model moves. */
 export function clusterInstances(box, matrices, groups = []) {
-  const total = matrices.length / 16;
+  const m = matrices, total = matrices.length / 16;
   for (let g = 0; g * INSTANCES < total; g++) {
     const start = g * INSTANCES, count = Math.min(INSTANCES, total - start);
-    const group = (groups[g] ||= { start, count, box: null });
-    group.box = emptyBox();
-    for (let i = start; i < start + count; i++) {
-      const m = matrices.subarray(i * 16, i * 16 + 16);
+    const group = (groups[g] ||= { start, count, box: new Float32Array(6) });
+    const bounds = emptyBox(group.box);
+    for (let i = start * 16; i < (start + count) * 16; i += 16) {
       for (let c = 0; c < 8; c++) {
         const x = box[c & 1 ? 3 : 0], y = box[c & 2 ? 4 : 1], z = box[c & 4 ? 5 : 2];
-        growBox(group.box, m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
+        growBox(bounds,
+          m[i] * x + m[i + 4] * y + m[i + 8] * z + m[i + 12],
+          m[i + 1] * x + m[i + 5] * y + m[i + 9] * z + m[i + 13],
+          m[i + 2] * x + m[i + 6] * y + m[i + 10] * z + m[i + 14]);
       }
     }
   }
