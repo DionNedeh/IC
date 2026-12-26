@@ -971,8 +971,7 @@ export function createPlant() {
       p.builders = null;
     }
     // setDoors keeps this scope alive for the life of the page, so drop the
-    // builders' scratch vertex lists (about 13 MB of plain JS arrays) now that
-    // they have been packed into typed arrays.
+    // builders' scratch buffers now that the meshes have been packed.
     builders.clear();
     return { parts, triangles, doors, setDoors, water, setWater };
   }

@@ -156,10 +156,14 @@ export function createFlows(routes) {
 
   // The visible cloud over the cooling tower, and the water and air inside it.
   const { x: tx, z: tz, open } = S.tower, PLUME = 460, RAIN = 900, DRAUGHT = 220;
-  const plume = Array.from({ length: PLUME }, () => ({ o: rand(), a: rand() * TAU, r: Math.sqrt(rand()), w: rand(), v: 0.85 + rand() * 0.3 }));
+  const plume = Array.from({ length: PLUME }, () => {
+    const o = rand(), a = rand() * TAU, r = Math.sqrt(rand());
+    return { o, a, x: Math.sin(a) * r, z: Math.cos(a) * r, w: rand(), v: 0.85 + rand() * 0.3 };
+  });
   const rain = Array.from({ length: RAIN }, (_, i) => {
     const near = i % 5 < 4, side = i % 2 ? 1 : -1;
-    return { a: near ? side * (open + rand() * 0.05) : open + rand() * (TAU - 2 * open), r: 5 + Math.sqrt(rand()) * 49, o: rand(), v: 0.8 + rand() * 0.4 };
+    const a = near ? side * (open + rand() * 0.05) : open + rand() * (TAU - 2 * open), r = 5 + Math.sqrt(rand()) * 49;
+    return { x: tx + r * Math.sin(a), z: tz + r * Math.cos(a), o: rand(), v: 0.8 + rand() * 0.4 };
   });
   const draught = Array.from({ length: DRAUGHT }, () => ({ a: (rand() - 0.5) * 2 * (open + 0.7), r: 0.25 + 0.7 * rand(), o: rand(), v: 0.8 + rand() * 0.4 }));
 
@@ -178,13 +182,13 @@ export function createFlows(routes) {
       const s = (p.o + (time / 26) * p.v) % 1, up = 150 + s * 118, spread = 30 + s * 34 + s * s * 26;
       const drift = 70 * s * s, wob = Math.sin(time * 0.35 + p.a * 3) * 3 * s;
       const fade = smoothstep(0, 0.06, s) * (1 - smoothstep(0.35 + p.w * 0.3, 1, s));
-      put(tx + Math.sin(p.a) * p.r * spread + drift + wob, up + p.w * 6, tz + Math.cos(p.a) * p.r * spread * 0.9 - drift * 0.25, COLOURS.steam, 0.10 * fade, 26 + s * 34);
+      put(tx + p.x * spread + drift + wob, up + p.w * 6, tz + p.z * spread * 0.9 - drift * 0.25, COLOURS.steam, 0.10 * fade, 26 + s * 34);
     }
   }
   function putTower(time, alpha) {
     for (const p of rain) {
       const s = (p.o + time * 0.62 * p.v) % 1;
-      put(tx + p.r * Math.sin(p.a), 11 - s * s * 11, tz + p.r * Math.cos(p.a), COLOURS.cooling, 0.75 * alpha, 0.5);
+      put(p.x, 11 - s * s * 11, p.z, COLOURS.cooling, 0.75 * alpha, 0.5);
     }
     for (const p of draught) { // air drawn in at the foot and up through the shell
       const s = (p.o + time * 0.09 * p.v) % 1, y = s < 0.25 ? 4 + s * 28 : 11 + (s - 0.25) * 186, wall = towerRadius(Math.max(S.tower.inlet, y));
@@ -193,19 +197,27 @@ export function createFlows(routes) {
     }
   }
   function putStream(s, phase, alpha, reach, grow) {
-    const { points: P, at, bases, length, dots, rgb, end } = s, n = bases.length;
+    const { points: P, at, bases, length, dots, rgb, end, fill, size } = s, n = bases.length;
+    const travel = phase * s.speed, limit = reach * length, cloud = size > 2;
+    const colour = rgb === end ? rgb : mixed;
+    let i = 0;
     for (const p of dots) {
-      const d = ((p.s + (phase * s.speed * (s.fill ? p.v : 1)) / length) % 1) * length;
-      if (d > reach * length) continue;
-      let i = 0;
+      const d = ((p.s + (travel * (fill ? p.v : 1)) / length) % 1) * length;
+      if (d > limit) continue;
+      // Dots start in order along the line. Keep the current segment until
+      // the distance wraps around or a slower dot falls behind it.
+      if (d <= at[i]) i = 0;
       while (i < n - 1 && at[i + 1] < d) i++;
       const f = (d - at[i]) / (at[i + 1] - at[i]), A = P[i], B = P[i + 1], b = bases[i];
-      const r = lerp(A[3], B[3], f) * (s.fill ? p.r : 1), a = p.a + (s.fill ? 0 : d * 0.25), cu = Math.cos(a) * r, cv = Math.sin(a) * r;
+      const r = lerp(A[3], B[3], f) * (fill ? p.r : 1), a = p.a + (fill ? 0 : d * 0.25), cu = Math.cos(a) * r, cv = Math.sin(a) * r;
       const g = d / length, ends = clamp(Math.min(d, length - d) / (length * 0.02 + 0.4), 0, 1);
-      for (let k = 0; k < 3; k++) mixed[k] = lerp(rgb[k], end[k], smoothstep(0.55, 0.85, g));
-      const cloud = s.size > 2; // puffs of steam and exhaust grow and thin out
+      if (rgb !== end) {
+        const t = smoothstep(0.55, 0.85, g);
+        for (let k = 0; k < 3; k++) mixed[k] = lerp(rgb[k], end[k], t);
+      }
+      // Puffs of steam and exhaust grow and thin out.
       put(lerp(A[0], B[0], f) + b[0] * cu + b[3] * cv, lerp(A[1], B[1], f) + b[1] * cu + b[4] * cv, lerp(A[2], B[2], f) + b[2] * cu + b[5] * cv,
-        mixed, alpha * ends * (cloud ? 0.22 * (1 - g * 0.8) : 0.9), s.size * (cloud ? 0.4 + g * 2.6 : (0.8 + p.v * 0.25) * grow));
+        colour, alpha * ends * (cloud ? 0.22 * (1 - g * 0.8) : 0.9), size * (cloud ? 0.4 + g * 2.6 : (0.8 + p.v * 0.25) * grow));
     }
   }
 

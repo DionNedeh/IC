@@ -38,6 +38,21 @@ test('clusters hold every triangle once, inside their boxes, with their parts na
   }
 });
 
+test('a lathe shares smooth rings while keeping every corner of a sharp edge', () => {
+  // The two vertical segments meet smoothly, then turn through a right angle.
+  const profile = [[1, 0], [1, 1], [1, 2], [2, 2]], options = { closed: false, step: 2 * DEG };
+  const joined = new Builder().lathe(profile, 0, TAU, options).toMesh();
+  const builder = new Builder();
+  for (let s = 1; s < profile.length; s++) builder.lathe([profile[s - 1], profile[s]], 0, TAU, options);
+  const separate = builder.toMesh();
+  assert.equal(separate.flag.length - joined.flag.length, 181, 'exactly one ring is shared');
+  assert.deepEqual(joined.open, separate.open);
+  const corners = (mesh) => Array.from(mesh.idx, (v) => [
+    ...mesh.pos.subarray(v * 3, v * 3 + 3), ...mesh.nrm.subarray(v * 3, v * 3 + 3), mesh.flag[v],
+  ]);
+  assert.deepEqual(corners(joined), corners(separate));
+});
+
 test('triangles face the way their normals point, however they were made', () => {
   const b = new Builder();
   b.at(scale(-1, 1, 1), (m) => m.box(3, 0, 0, 1, 2, 3)).cyl([0, 0, 0], [0, 2, 0], 1).tube([[0, 0, 0], [4, 0, 0], [4, 4, 0]], 0.3);
@@ -147,6 +162,13 @@ test('groups of instances are bounded where they stand, and mirrors are noticed'
   assert.equal(hasMirror(matrices), false);
   matrices.set(scale(-1, 1, 1), 16);
   assert.equal(hasMirror(matrices), true);
+  const bounds = groups[0].box;
+  clusterInstances([0, 0, 0, 1, 2, 3], matrices, groups);
+  assert.equal(groups[0].box, bounds, 'the bounds are reused when the instances move');
+  assert.deepEqual([...bounds], [-1, 0, 0, 81, 2, 3]);
+  matrices.set(translate(1, 0, 0), 16);
+  clusterInstances([0, 0, 0, 1, 2, 3], matrices, groups);
+  assert.deepEqual([...bounds], [0, 0, 0, 81, 2, 3], 'the box can shrink again');
   assert.equal(boxDistance([0, 0, 0, 1, 1, 1], [0.5, 0.5, 0.5]), 0);
   assert.equal(boxDistance([0, 0, 0, 1, 1, 1], [4, 5, 1]), 5);
 });

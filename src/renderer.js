@@ -68,19 +68,19 @@ export class Renderer {
     this.skySize = light ? 512 : 1024;
 
     const withDefines = (names) => MAIN_FS.replace('\n', '\n' + names.map((name) => `#define ${name}\n`).join(''));
-    this.progs = {
-      main: this._program(MAIN_VS, withDefines(defines), 'main'),
+    this.progs = this._programs({
+      main: [MAIN_VS, withDefines(defines)],
       // The same shader without the drawn-on patterns, for the many surfaces that have none.
-      plain: this._program(MAIN_VS, withDefines(['PLAIN']), 'plain'),
-      depth: this._program(DEPTH_VS, DEPTH_FS, 'depth'),
-      bg: this._program(FULLSCREEN_VS, BG_FS, 'background'),
-      copy: this._program(FULLSCREEN_VS, COPY_FS, 'copy'),
-      final: this._program(FULLSCREEN_VS, FINAL_FS, 'final'),
-      point: this._program(POINT_VS, POINT_FS, 'points'),
-      pick: this._program(PICK_VS, PICK_FS, 'pick'),
-      ghost: this._program(GHOST_VS, FLAT_FS, 'see-through highlight'),
-      flat: this._program(FULLSCREEN_VS, FLAT_FS, 'flat'),
-    };
+      plain: [MAIN_VS, withDefines(['PLAIN'])],
+      depth: [DEPTH_VS, DEPTH_FS],
+      bg: [FULLSCREEN_VS, BG_FS],
+      copy: [FULLSCREEN_VS, COPY_FS],
+      final: [FULLSCREEN_VS, FINAL_FS],
+      point: [POINT_VS, POINT_FS],
+      pick: [PICK_VS, PICK_FS],
+      ghost: [GHOST_VS, FLAT_FS],
+      flat: [FULLSCREEN_VS, FLAT_FS],
+    });
     this.emptyVao = gl.createVertexArray();
     this.meshes = [];
     this.materials = {};
@@ -166,30 +166,43 @@ export class Renderer {
   }
 
   // ---- programs -------------------------------------------------------------
-  _program(vsSrc, fsSrc, label) {
+  _programs(sources) {
     const gl = this.gl;
+    // Queue all the links before the first blocking status check. Several
+    // programs can share a compiled stage (e.g. the full-screen triangle).
+    const vertices = new Map(), fragments = new Map();
     const compile = (type, src) => {
+      const cache = type === gl.VERTEX_SHADER ? vertices : fragments;
+      if (cache.has(src)) return cache.get(src);
       const s = gl.createShader(type);
       gl.shaderSource(s, src);
       gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
-        const log = gl.getShaderInfoLog(s);
-        console.error(`Shader compile failed (${label})`, log);
-        throw new UserError(`The graphics driver could not compile the "${label}" shader. ${String(log).split('\n')[0]}`);
-      }
+      cache.set(src, s);
       return s;
     };
-    const p = gl.createProgram();
-    gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
-    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsSrc));
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
-      const log = gl.getProgramInfoLog(p);
-      console.error(`Program link failed (${label})`, log);
-      throw new UserError(`The graphics driver could not link the "${label}" shader. ${String(log).split('\n')[0]}`);
+    const programs = {};
+    for (const [name, [vs, fs]] of Object.entries(sources)) {
+      const p = gl.createProgram();
+      gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+      gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+      gl.linkProgram(p);
+      const cache = new Map();
+      programs[name] = { p, u: (key) => {
+        if (!cache.has(key)) cache.set(key, gl.getUniformLocation(p, key));
+        return cache.get(key);
+      } };
     }
-    const cache = new Map();
-    return { p, u: (name) => { if (!cache.has(name)) cache.set(name, gl.getUniformLocation(p, name)); return cache.get(name); } };
+    for (const [name, { p }] of Object.entries(programs)) {
+      if (gl.getProgramParameter(p, gl.LINK_STATUS)) continue;
+      // A failed compile also fails the link. Ask for shader logs only then.
+      const failed = gl.getAttachedShaders(p)?.find((s) => !gl.getShaderParameter(s, gl.COMPILE_STATUS));
+      const log = failed ? gl.getShaderInfoLog(failed) : gl.getProgramInfoLog(p);
+      const action = failed ? 'compile' : 'link';
+      console.error(`Shader ${action} failed (${name})`, log);
+      throw new UserError(`The graphics driver could not ${action} the "${name}" shader. ${String(log).split('\n')[0]}`);
+    }
+    for (const s of [...vertices.values(), ...fragments.values()]) gl.deleteShader(s);
+    return programs;
   }
 
   // ---- scene ----------------------------------------------------------------
@@ -275,8 +288,7 @@ export class Renderer {
       }
       return { shape, normals, ibo, clusters, vaos: [], indexCount: idx.length, type: idx.BYTES_PER_ELEMENT === 2 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT, bytes: idx.BYTES_PER_ELEMENT };
     });
-    const parts = new Set();
-    for (const f of (lods || [mesh])[0].flag) parts.add(Math.floor(f / 2));
+    const parts = new Set(levels[0].clusters.flatMap((c) => c.parts));
     const groups = matrices ? clusterInstances(box, inst) : [{ start: 0, count: 1, box }];
     // One vertex array for each cluster of instances, because WebGL cannot start drawing part-way through them.
     for (const level of levels) {
@@ -319,7 +331,12 @@ export class Renderer {
     // Skip entire batches (especially the instanced baskets) when all their
     // parts are off, and clusters likewise. Clusters containing several parts
     // still use the vertex mask.
-    for (const m of this.meshes) m.hidden = [...m.parts].every((id) => this.hidden[id]);
+    for (const m of this.meshes) {
+      m.hidden = [...m.parts].every((id) => this.hidden[id]);
+      for (const level of m.levels) {
+        for (const c of level.clusters) c.hidden = c.parts.every((id) => this.hidden[id]);
+      }
+    }
     this.mapsState = 'none';
   }
 
@@ -339,34 +356,40 @@ export class Renderer {
    * Works out what each batch has to draw for a view-projection matrix, as runs
    * of indices (or of instances). `eye` and `pxPerMetre`, the size in pixels of
    * one metre at a distance of one metre, allow small details to be left out;
-   * `only` limits it to the clusters that hold one part.
+   * `only` limits it to the clusters that hold one part. Check the material
+   * before testing any boxes so each pass only visits relevant geometry.
    */
-  _cull(vp, { forShadow = false, eye = null, pxPerMetre = 0, only = 0 } = {}) {
+  _cull(vp, { shadowTexel = null, eye = null, pxPerMetre = 0, only = 0, pick = false } = {}) {
     const planes = frustum(vp, this._planes);
-    const hidden = this.hidden;
+    const visible = [];
+    const forShadow = shadowTexel !== null;
     for (const m of this.meshes) {
+      if (m.hidden || (only && !m.parts.has(only))) continue;
+      const mat = this.materials[m.material];
+      if (!mat || ((only || pick) && mat.alpha !== 1)) continue;
+      if (forShadow && (!mat.shadow || (m.fine && m.fine < shadowTexel))) continue;
+      if (!m.matrices && !boxVisible(planes, m.box)) continue;
       const runs = m.runs;
       runs.length = 0;
-      if (m.hidden || !boxVisible(planes, m.box) && !m.matrices) continue;
       const level = m.levels[forShadow ? this._shadowLod(m) : m.lod];
       const tooSmall = (box) => m.fine && eye && (m.fine * pxPerMetre) / Math.max(0.01, boxDistance(box, eye)) < 0.9;
-      const wanted = (c) => (only ? c.parts.includes(only) : c.parts.some((id) => !hidden[id]));
       if (m.matrices) {
-        m.groups.forEach((g, i) => {
-          if (!boxVisible(planes, g.box) || tooSmall(g.box)) return;
+        for (let i = 0; i < m.groups.length; i++) {
+          const g = m.groups[i];
+          if (!boxVisible(planes, g.box) || tooSmall(g.box)) continue;
           const last = runs[runs.length - 1];
           if (last && last.next === i) { last.instances += g.count; last.next++; }
           else runs.push({ level, vao: level.vaos[i], start: 0, count: level.indexCount, open: !m.cull || level.clusters.some((c) => c.open), instances: g.count, next: i + 1 });
-        });
-        continue;
-      }
-      for (const c of level.clusters) {
-        if (!wanted(c) || !boxVisible(planes, c.box) || tooSmall(c.box)) continue;
+        }
+      } else for (const c of level.clusters) {
+        if (c.hidden || (only && !c.parts.includes(only)) || !boxVisible(planes, c.box) || tooSmall(c.box)) continue;
         const last = runs[runs.length - 1];
         if (last && last.open === c.open && last.start + last.count === c.start) last.count += c.count;
         else runs.push({ level, vao: level.vaos[0], start: c.start, count: c.count, open: c.open, instances: 1 });
       }
+      if (runs.length) visible.push(m);
     }
+    return visible;
   }
 
   /** Issues the draw calls that _cull() decided on for a batch. */
@@ -524,8 +547,7 @@ export class Renderer {
     gl.uniform4uiv(pr.u('uHide'), this._hideBits);
     const kept = this.stats;
     this.stats = { triangles: 0, draws: 0 };
-    this._cull(vp); // of a frustum one pixel wide, very little is left
-    for (const m of this.meshes) if (this.materials[m.material]?.alpha === 1) this._draw(m);
+    for (const m of this._cull(vp, { pick: true })) this._draw(m);
     this._endDraws();
     this.pickStats = this.stats;
     this.stats = kept;
@@ -654,12 +676,7 @@ export class Renderer {
     gl.useProgram(pr.p);
     gl.uniformMatrix4fv(pr.u('uVP'), false, light.vp);
     gl.uniform4uiv(pr.u('uHide'), this._hideBits);
-    this._cull(light.vp, { forShadow: true });
-    for (const m of this.meshes) {
-      const mat = this.materials[m.material];
-      if (!mat || !mat.shadow || m.fine && m.fine < light.width / size) continue; // finer than the map can show
-      this._draw(m);
-    }
+    for (const m of this._cull(light.vp, { shadowTexel: light.width / size })) this._draw(m);
     this._endDraws();
     gl.disable(gl.POLYGON_OFFSET_FILL);
     if (this._timerActive) this._timerActive.light = false;
@@ -706,17 +723,16 @@ export class Renderer {
    * layers of the part are stacked behind it.
    */
   _drawGhost(vp) {
+    if (this.hidden[this.selected]) return;
+    const selected = this._cull(vp, { only: this.selected });
+    if (!selected.length) return;
     const gl = this.gl;
     const flat = this.progs.flat, ghost = this.progs.ghost;
     gl.disable(gl.BLEND);
     gl.depthMask(false);
 
-    gl.disable(gl.DEPTH_TEST);
     gl.colorMask(false, false, false, true);
-    gl.useProgram(flat.p);
-    gl.uniform4f(flat.u('uColor'), 0, 0, 0, 1);
-    gl.bindVertexArray(this.emptyVao);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.clear(gl.COLOR_BUFFER_BIT); // clear alpha to 1, keeping the scene's RGB
 
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.GREATER);
@@ -725,8 +741,7 @@ export class Renderer {
     gl.uniform4uiv(ghost.u('uHide'), this._hideBits);
     gl.uniform1f(ghost.u('uSel'), this.selected);
     gl.uniform4f(ghost.u('uColor'), 0, 0, 0, 0);
-    this._cull(vp, { only: this.selected });
-    for (const m of this.meshes) if (m.parts.has(this.selected) && this.materials[m.material]?.alpha === 1) this._draw(m);
+    for (const m of selected) this._draw(m);
     this._endDraws();
 
     gl.disable(gl.DEPTH_TEST);
@@ -798,12 +813,13 @@ export class Renderer {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
     const pxPerMetre = (proj[5] * vh) / 2;
-    this._cull(vp, { eye: cam.pos, pxPerMetre });
-    const kind = (m) => {
+    const floor = [], opaque = [], clear = [];
+    for (const m of this._cull(vp, { eye: cam.pos, pxPerMetre })) {
       const mat = this.materials[m.material];
-      return !mat || !m.runs.length ? 'none' : mat.type === 5 || mat.type === 14 ? 'floor' : mat.alpha < 1 ? 'clear' : 'opaque';
-    };
-    const floor = this.meshes.filter((m) => kind(m) === 'floor'), opaque = this.meshes.filter((m) => kind(m) === 'opaque'), clear = this.meshes.filter((m) => kind(m) === 'clear');
+      if (mat.type === 5 || mat.type === 14) floor.push(m);
+      else if (mat.alpha < 1) clear.push(m);
+      else opaque.push(m);
+    }
 
     // Depth pre-pass. The main fragment shader is expensive (nine shadow taps,
     // noise, two environment lobes) and a cutaway stacks shells, structure and
@@ -922,44 +938,52 @@ export class Renderer {
       gl.disable(gl.BLEND);
     }
 
-    // Resolve MSAA, then blend into the running average. Only the region that
-    // was drawn is resolved; the blit's own rectangle bounds it.
+    // The first sample *is* the average. Resolve straight into it on every
+    // moving frame, saving a full-screen copy. Only RGB is used afterwards:
+    // refinement blends by sample count, independent of destination alpha.
     gl.disable(gl.SCISSOR_TEST);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, t.ms);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, t.res);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, n ? t.res : t.acc);
     gl.blitFramebuffer(0, 0, vw, vh, 0, 0, vw, vh, gl.COLOR_BUFFER_BIT, gl.NEAREST);
     // The multisampled copy is finished with. Saying so spares phones from writing it out to memory.
     gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT]);
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, t.acc);
-    gl.disable(gl.DEPTH_TEST);
-    gl.useProgram(this.progs.copy.p);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, t.resTex);
-    gl.uniform1i(this.progs.copy.u('uTex'), 0);
-    gl.bindVertexArray(this.emptyVao);
     if (n > 0) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, t.acc);
+      gl.disable(gl.DEPTH_TEST);
+      gl.useProgram(this.progs.copy.p);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, t.resTex);
+      gl.uniform1i(this.progs.copy.u('uTex'), 0);
+      gl.bindVertexArray(this.emptyVao);
       gl.enable(gl.BLEND);
       gl.blendColor(0, 0, 0, 1 / (n + 1));
       gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
-    gl.disable(gl.BLEND);
+    this.sample = n + 1;
+    this.present();
+    this._timerEnd();
+  }
 
-    // Tone map to the canvas, stretching the rendered region to fill it.
+  /** Tone map the last picture, including after the canvas has been covered. */
+  present() {
+    if (!this.sample) return;
+    const { gl, viewW: vw, viewH: vh } = this;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+    gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
     gl.useProgram(this.progs.final.p);
-    gl.bindTexture(gl.TEXTURE_2D, t.accTex);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, this.targets.accTex);
+    gl.bindVertexArray(this.emptyVao);
     gl.uniform1i(this.progs.final.u('uTex'), 0);
     gl.uniform1f(this.progs.final.u('uExposure'), this.exposure);
-    gl.uniform1f(this.progs.final.u('uLDR'), ldr);
+    gl.uniform1f(this.progs.final.u('uLDR'), this.hdr ? 0 : 1);
     gl.uniform2f(this.progs.final.u('uUvScale'), vw / this.width, vh / this.height);
     gl.uniform2f(this.progs.final.u('uUvMax'), (vw - 0.5) / this.width, (vh - 0.5) / this.height);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.bindVertexArray(null);
-
-    this._timerEnd();
-    this.sample = n + 1;
   }
 }

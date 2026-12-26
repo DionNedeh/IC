@@ -67,15 +67,25 @@ export function earclip(pts) {
   return out;
 }
 
+// Grow the staging buffers geometrically. Positions and normals stay at JS
+// number precision until toMesh has determined the winding of every face.
+function grow(buffer) {
+  const next = new buffer.constructor(buffer.length * 2);
+  next.set(buffer);
+  return next;
+}
+
 export class Builder {
   /** ctx is shared between builders; ctx.pid is the part id stamped on new vertices. */
   constructor(ctx = { pid: 0 }) {
     this.ctx = ctx;
-    this.p = [];
-    this.n = [];
-    this.f = [];
-    this.i = [];
-    this.open = []; // one entry per triangle: 1 if it can be seen from behind, 0 if it bounds a closed solid
+    const capacity = 256;
+    this.p = new Float64Array(capacity * 3);
+    this.n = new Float64Array(capacity * 3);
+    this.f = new Float32Array(capacity);
+    this.i = new Uint32Array(capacity * 3);
+    this.triangles = 0;
+    this.open = new Uint8Array(capacity); // one entry per triangle: 1 if it can be seen from behind, 0 if it bounds a closed solid
     this.sheet = 1; // what the next triangles are, see solid()
     this.count = 0;
     this.xf = null;
@@ -115,15 +125,26 @@ export class Builder {
       const l = Math.hypot(NX, NY, NZ) || 1;
       x = X; y = Y; z = Z; nx = NX / l; ny = NY / l; nz = NZ / l;
     }
-    this.p.push(x, y, z);
-    this.n.push(nx, ny, nz);
-    this.f.push(fl + 2 * this.ctx.pid);
-    return this.count++;
+    if (this.count === this.f.length) {
+      this.p = grow(this.p);
+      this.n = grow(this.n);
+      this.f = grow(this.f);
+    }
+    const i = this.count++, k = i * 3;
+    this.p[k] = x; this.p[k + 1] = y; this.p[k + 2] = z;
+    this.n[k] = nx; this.n[k + 1] = ny; this.n[k + 2] = nz;
+    this.f[i] = fl + 2 * this.ctx.pid;
+    return i;
   }
 
   tri(a, b, c) {
-    this.i.push(a, b, c);
-    this.open.push(this.sheet);
+    if (this.triangles === this.open.length) {
+      this.i = grow(this.i);
+      this.open = grow(this.open);
+    }
+    const t = this.triangles++, k = t * 3;
+    this.i[k] = a; this.i[k + 1] = b; this.i[k + 2] = c;
+    this.open[t] = this.sheet;
   }
   quad(a, b, c, d) {
     this.tri(a, b, c);
@@ -226,6 +247,16 @@ export class Builder {
       const l = Math.hypot(x, y) || 1;
       return [x / l, y / l];
     };
+    // All segments use the same angles. Adjacent segments can also share
+    // their common ring of vertices where their normals agree exactly.
+    const sin = new Float64Array(n + 1), cos = new Float64Array(n + 1);
+    for (let i = 0; i <= n; i++) {
+      const a = a0 + ((a1 - a0) * i) / n;
+      sin[i] = Math.sin(a);
+      cos[i] = Math.cos(a);
+    }
+    const ring = new Uint32Array(n + 1);
+    let lastPoint, lastNormal;
     for (let s = 0; s < segCount; s++) {
       const N = segN[s];
       if (!N) continue;
@@ -233,15 +264,18 @@ export class Builder {
       if (P[0] < 1e-7 && Q[0] < 1e-7) continue; // lies on the axis
       const ns = blend(N, neighbour(s, -1));
       const ne = blend(N, neighbour(s, 1));
+      const share = P === lastPoint && Object.is(ns[0], lastNormal[0]) && Object.is(ns[1], lastNormal[1]);
       let pa = -1, pb = -1;
       for (let i = 0; i <= n; i++) {
-        const a = a0 + ((a1 - a0) * i) / n;
-        const sa = Math.sin(a), ca = Math.cos(a);
-        const va = this.v(P[0] * sa, P[1], P[0] * ca, ns[0] * sa, ns[1], ns[0] * ca);
+        const sa = sin[i], ca = cos[i];
+        const va = share ? ring[i] : this.v(P[0] * sa, P[1], P[0] * ca, ns[0] * sa, ns[1], ns[0] * ca);
         const vb = this.v(Q[0] * sa, Q[1], Q[0] * ca, ne[0] * sa, ne[1], ne[0] * ca);
+        ring[i] = vb;
         if (i > 0) this.quad(pa, va, vb, pb);
         pa = va; pb = vb;
       }
+      lastPoint = Q;
+      lastNormal = ne;
     }
     if (closed && !full && caps) {
       const tris = earclip(prof);
@@ -382,12 +416,13 @@ export class Builder {
   }
 
   /**
-   * Packs the lists into typed arrays. Every triangle is wound to agree with its
+   * Packs the used portion of each buffer into a mesh. Every triangle is wound to agree with its
    * normals, whichever way round it was emitted or mirrored, so that the front
    * face of a closed solid is always the outer one.
    */
   toMesh() {
-    const { p, n, i: idx } = this;
+    const { p, n, count, triangles } = this;
+    const idx = this.i.slice(0, triangles * 3);
     for (let t = 0; t < idx.length; t += 3) {
       const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3;
       const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
@@ -398,11 +433,11 @@ export class Builder {
       if (facing < 0) [idx[t + 1], idx[t + 2]] = [idx[t + 2], idx[t + 1]];
     }
     return {
-      pos: new Float32Array(p),
-      nrm: new Float32Array(n),
-      flag: new Float32Array(this.f),
-      idx: new Uint32Array(idx),
-      open: new Uint8Array(this.open),
+      pos: new Float32Array(p.subarray(0, count * 3)),
+      nrm: new Float32Array(n.subarray(0, count * 3)),
+      flag: this.f.slice(0, count),
+      idx,
+      open: this.open.slice(0, triangles),
     };
   }
 }

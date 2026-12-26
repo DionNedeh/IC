@@ -250,14 +250,16 @@ When the page finds itself on integrated graphics under Windows it shows a notic
 The page is built to leave the GPU alone whenever it can:
 
 - **Nothing runs when nothing changes.** Once the picture has converged, no frame callback is scheduled at all. Any input starts the loop again.
+- **Keep the refined picture.** When you close the handbook or return to the tab, an unchanged view comes straight back from the accumulated image. A partly refined view continues where it left off.
 - **Frame-rate cap.** Displays up to 100 Hz are drawn every refresh. Faster ones are drawn every second or third refresh: 120 Hz gets 60 frames a second and 144 Hz gets 72.
 - **Lower resolution while moving.** A moving frame is limited to about 1.15 million pixels (1.7 million while only an animation is running) and stretched to fit. The full-resolution picture comes back about a tenth of a second after the camera stops. Resolution changes through the viewport, so no buffer is reallocated.
 - **GPU-time budget.** Where the browser reports real GPU time (`EXT_disjoint_timer_query_webgl2`, in Chrome and Edge on desktop), moving frames are held to about 6 ms by lowering the resolution further, down to 50%. Elsewhere the same control reacts to late frames instead.
 - **Baskets by distance.** A basket is fourteen-sided up close, eight-sided at mid range and five-sided from the overview, where it is two or three pixels wide. They are also back-face culled.
+- **One fewer copy while moving.** The first sample goes straight from the multisampled target into the accumulation texture. Only later samples need a separate pass to blend them in.
 - **Paced refinement.** The refinement samples, each of which redraws five shadow maps, are spread to about 30 a second.
 - **Only what a pass can see.** The model is drawn in clusters of neighbouring triangles, each with its own bounds. A cluster outside the view, or outside what a shadow map covers, is skipped, and so is one whose parts are all hidden. The back faces of closed solids, which can never be seen, are not drawn. Picking a part draws only the clusters under the pointer.
 - **Cheaper shadows.** Shadow maps never use the finest baskets, and leave out details finer than one of their pixels. While the camera moves they are kept from one frame to the next, and drawn again only when something moves or the view leaves the area they cover.
-- **Smaller vertices and a simpler shader.** A vertex takes 20 bytes, and the shadow, depth and picking passes read only 16 of them. Surfaces without a pattern are drawn with a shader that has none.
+- **Smaller vertices and a simpler shader.** Smooth sections of a lathed surface share a ring of vertices wherever the normals match exactly. A vertex takes 20 bytes, and the shadow, depth and picking passes read only 16 of them. Surfaces without a pattern are drawn with a shader that has none.
 - **Pausing the sequence** stops particle generation and uploads. After the still has settled the frame loop stops. Hidden layers skip whole draw calls when a batch has no visible parts.
 - **Resolution ceiling.** The canvas is limited to about 3.7 million pixels, the equivalent of 2560 × 1440 (8.3 million, or 3840 × 2160, with **Still** on), whatever the display.
 
@@ -290,7 +292,7 @@ __ice.bench()
 node --test "tests/*.test.mjs"
 ```
 
-The 65 tests require Node 22 or later and use no packages. They cover both pages. They check geometry, the clusters the renderer draws, triangle budgets, particle data, camera paths, the visibility of every part from its own view, door motion, label spacing, layer membership and the links between the tour, references, page and shaders. For the in-depth text they check that every statement names a source that exists and a page within it, that every link and button inside the page leads somewhere, that every chapter can be drawn with all of its text, and that no reference is listed without being used. They cannot tell whether a page says what the text says; see [What was checked](#what-was-checked-and-what-was-not). GitHub Actions runs them on pull requests that touch the models, pages or tests. Browser rendering and external reference availability require separate checks.
+The tests require Node 22 or later and use no packages. They cover both pages. They check geometry, which clusters and rendering passes the renderer submits, triangle budgets, particle data, camera paths, the visibility of every part from its own view, door motion, label spacing, layer membership and the links between the tour, references, page and shaders. For the in-depth text they check that every statement names a source that exists and a page within it, that every link and button inside the page leads somewhere, that every chapter can be drawn with all of its text, and that no reference is listed without being used. They cannot tell whether a page says what the text says; see [What was checked](#what-was-checked-and-what-was-not). GitHub Actions runs them on pull requests that touch the models, pages or tests. Browser rendering and external reference availability require separate checks.
 
 ## Accuracy notes
 

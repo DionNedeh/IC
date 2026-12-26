@@ -116,12 +116,19 @@ async function boot(page) {
   // ---- frame scheduling -----------------------------------------------------
   // Nothing is drawn, and no frame callback runs, unless something asked for it.
   let dirty = true;
+  let restoreCanvas = false;
   let rafId = 0;
   function kick() {
     if (!rafId && !lost) rafId = requestAnimationFrame(frame);
   }
   function invalidate() {
     dirty = true;
+    kick();
+  }
+  // A covered canvas may need repainting, but the accumulated picture is still
+  // valid. Leave any pending model or size change for the normal frame loop.
+  function restoreView() {
+    restoreCanvas = true;
     kick();
   }
 
@@ -202,7 +209,9 @@ async function boot(page) {
   function frameWidth() {
     const panel = $('inspect');
     const beside = !view.narrow && preset === 'part' && !panel.hidden;
-    const left = beside && getComputedStyle($('card')).visibility === 'hidden' ? 12 : view.left; // small screens put the card away
+    // Allow for the tour card even while Layers or the handbook temporarily hides it.
+    const hideCard = beside && getComputedStyle($('card')).getPropertyValue('--hide-card-on-inspect') === '1';
+    const left = hideCard ? 12 : view.left;
     const right = beside ? panel.getBoundingClientRect().left - 12 : view.w - (view.narrow ? 0 : 48);
     view.usableW = Math.max(0.2, (right - left) / view.h);
     view.goalX = (left + right) / view.w - 1;
@@ -458,22 +467,19 @@ async function boot(page) {
   }
   $('btn-advisory-ok').addEventListener('click', () => dismissAdvisory(false));
   $('btn-advisory-sources').addEventListener('click', () => dismissAdvisory(true));
-  for (const source of SOURCES) {
-    const li = document.createElement('li');
-    const meta = document.createElement('span');
-    meta.textContent = source.publisher;
-    li.append(sourceLink(source, source.title), meta);
-    if (source.note) {
-      const note = document.createElement('small');
-      note.textContent = source.note;
-      li.appendChild(note);
-    }
-    $('source-list').appendChild(li);
-  }
   function toggleSources(force) {
     const panel = $('sources');
     const show = force ?? panel.hidden;
-    if (show) { toggleTour(false); toggleHelp(false); toggleModelPanel(false); }
+    if (show) {
+      toggleTour(false); toggleHelp(false); toggleModelPanel(false);
+      const list = $('source-list');
+      if (!list.childElementCount) {
+        for (const source of SOURCES) {
+          list.append(el('li', {}, sourceLink(source, source.title), el('span', {}, source.publisher),
+            source.note && el('small', {}, source.note)));
+        }
+      }
+    }
     panel.hidden = !show;
     $('btn-sources').setAttribute('aria-expanded', String(show));
   }
@@ -499,7 +505,7 @@ async function boot(page) {
     if (chapter) setLink('read', chapter);
     else {
       linkToView();
-      invalidate(); // nothing was drawn while the handbook covered the model
+      restoreView();
     }
   });
 
@@ -1089,8 +1095,7 @@ async function boot(page) {
     if (!$('help').hidden && !e.target.closest('#help') && !e.target.closest('#btn-help')) toggleHelp(false);
   });
 
-  // Coming back to the tab: draw a fresh frame rather than trust what the browser kept.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) invalidate(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) restoreView(); });
 
   let resizeTimer = 0;
   window.addEventListener('resize', () => {
@@ -1197,6 +1202,16 @@ async function boot(page) {
   let settleTimer = 0;
   let asleep = true; // the loop is stopped; the next frame must not treat the gap as elapsed time
 
+  function drawView(now, scale, moving) {
+    const m = matrices();
+    motionOf.beforeFrame?.(m);
+    renderer.render(m, { reset: true, scale });
+    if (moving || dirty) updateCallouts(mul(m.proj, m.view));
+    dirty = false;
+    settleTimer = now;
+    status.classList.remove('show');
+  }
+
   function frame(now) {
     rafId = 0;
     if (lost) return;
@@ -1241,14 +1256,8 @@ async function boot(page) {
       // One-off redraws (a selection, a resize) go straight to full resolution.
       const scale = moving ? Math.min(budgetScale(MOTION_PIXELS), gov.scale)
         : animating ? Math.min(budgetScale(SEQUENCE_PIXELS), gov.scale) : 1;
-      const m = matrices();
-      motionOf.beforeFrame?.(m);
-      renderer.render(m, { reset: true, scale });
-      if (moving || dirty) updateCallouts(mul(m.proj, m.view));
-      dirty = false;
+      drawView(now, scale, moving);
       drew = true;
-      settleTimer = now;
-      status.classList.remove('show');
     } else if (now - settleTimer > SETTLE_MS) {
       if (renderer.viewW !== renderer.width || renderer.viewH !== renderer.height) {
         renderer.render(matrices(), { reset: true }); // back to full resolution
@@ -1263,6 +1272,8 @@ async function boot(page) {
       }
       again = renderer.sample < maxSamples();
     }
+    if (restoreCanvas && !drew) renderer.present();
+    restoreCanvas = false;
     tickStats(now, drew, again);
     if (again) kick();
     else asleep = true;
@@ -1270,11 +1281,7 @@ async function boot(page) {
 
   // ---- go -------------------------------------------------------------------
   goStop(0, true);
-  {
-    const m = matrices();
-    motionOf.beforeFrame?.(m);
-    renderer.render(m, { reset: true });
-  }
+  drawView(performance.now(), 1, false);
   setProgress(1, 'Ready');
   await nextFrame();
   $('loader').classList.add('done');
